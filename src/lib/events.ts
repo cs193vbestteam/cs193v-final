@@ -16,6 +16,7 @@ import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { myMatches, myTrip } from "./my-matches";
+import { withWorkingWebsites } from "./reserve-check";
 import type { Rides } from "./rides";
 import { optimize } from "./optimizer";
 import type { StartTime } from "./optimizer-input";
@@ -773,9 +774,12 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
     ...(proposals.length ? { options: proposals } : {}),
     participants: input.people.length,
     memberNames: [],
-    places: summarizePlaces(
-      places,
-      choices.map((c) => c.restaurantId),
+    // A website that is gone is not offered as somewhere to book (reserve-check.ts).
+    places: await withWorkingWebsites(
+      summarizePlaces(
+        places,
+        choices.map((c) => c.restaurantId),
+      ),
     ),
     decidedAt: Date.now(),
     detail: "full",

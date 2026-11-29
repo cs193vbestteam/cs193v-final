@@ -1,6 +1,8 @@
 "use client";
 
 import { useRef } from "react";
+import type { ReserveInfo } from "@/lib/reserve";
+import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 
 /** One option on the shortlist, as the group may see it: public facts about the place and nothing about people. */
 export type OptionTile = {
@@ -16,6 +18,8 @@ export type OptionTile = {
   mapsUrl?: string;
   /** False when it is a stretch for someone. Left out for a group of two. */
   everyoneIn?: boolean;
+  /** How to book a table there, or that it is walk-in only (reserve.ts). */
+  reserve?: ReserveInfo;
 };
 
 /**
@@ -130,12 +134,17 @@ export function PlanOptions({ tiles, sentence }: { tiles: OptionTile[]; sentence
                       <div className="mt-2 flex flex-wrap items-baseline gap-x-3 text-sm text-ink-2">
                         {t.address && <span>{t.address}</span>}
                         {t.mapsUrl && /^https:\/\//.test(t.mapsUrl) && (
-                          <a href={t.mapsUrl} target="_blank" rel="noopener noreferrer" className="py-1 underline">
-                            Open in Google Maps
-                          </a>
+                          // Where Google's own "Reserve a table" button is, for a place that takes reservations.
+                          <span>
+                            <a href={t.mapsUrl} target="_blank" rel="noopener noreferrer" className="py-1 underline">
+                              Open in Google Maps
+                            </a>
+                            {t.reserve?.status === "reservable" && TO_RESERVE}
+                          </span>
                         )}
                       </div>
                     )}
+                    {t.reserve && <ReserveLinks info={t.reserve} className="mt-1" />}
                   </div>
                 </div>
                 {i === 0 && sentence && <p className="mt-2 text-sm italic text-ink-2">{sentence}</p>}
