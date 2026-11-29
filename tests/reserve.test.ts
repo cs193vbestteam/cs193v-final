@@ -240,32 +240,45 @@ describe("on the plan", () => {
       .replace(/<!-- -->/g, "")
       .replace(/&#x27;/g, "'");
 
-  it("has one map button beside the plan, whose window is where a table is booked: the place's page on Google Maps", () => {
+  it("has a Reserve button beside a place that takes reservations, whose window has how to book", () => {
     const beside = html.slice(html.indexOf('class="plan-hero-actions"'), html.indexOf('class="plan-hero-how"'));
-    expect(/<button[^>]*data-testid="plan-map"[^>]*>Open in Maps<\/button>/.test(beside)).toBe(true);
-    expect(beside).not.toContain(">Reserve<");
-    const map = windowOf(html, "Open in Maps");
-    expect(words(map)).toContain("books takes reservations: Google Maps has the button to book a table.|");
-    expect(words(map)).toContain("Google Maps to reserve|");
-    expect(map).toContain('href="https://maps.google.com/?cid=books"');
-    // It opens in a new tab without handing over this page.
-    expect(map).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(/<button[^>]*data-testid="plan-reserve"[^>]*>Reserve<\/button>/.test(beside)).toBe(true);
+    const reserve = windowOf(html, "Reserve");
+    expect(words(reserve)).toContain("books takes reservations (table for 4).|");
+    expect(words(reserve)).toContain("Open in Google Maps to reserve|Restaurant's website|Call (650) 555-0100|");
+    expect(reserve).toContain('href="https://maps.google.com/?cid=books"');
+    expect(reserve).toContain('href="https://books.example/"');
+    expect(reserve).toContain('href="tel:6505550100"');
+    // Outside links open in a new tab without handing over this page; a number to dial stays here.
+    expect(reserve.match(/target="_blank" rel="noopener noreferrer"/g)).toHaveLength(2);
+    // The map button is for getting there, and says nothing about booking.
+    expect(windowOf(html, "Open in Maps")).not.toContain("to reserve");
   });
 
-  it("does not say a place can be booked when it is walk-in only or Google does not say", () => {
-    for (const [id, at] of [
-      ["walkin", 1],
-      ["silent", 2],
-    ] as const) {
-      const other = { ...result, proposal: { restaurantId: id, slot: "19:00" }, options: [result.options![at]] };
-      const map = windowOf(
-        renderToStaticMarkup(createElement(ResultCard, { result: other as StoredResult })),
-        "Open in Maps",
-      );
-      expect(map).toContain(`href="https://maps.google.com/?cid=${id}"`);
-      expect(map).not.toContain("to reserve");
-      expect(map).not.toContain("takes reservations");
-    }
+  const cardFor = (id: string, at: number) =>
+    renderToStaticMarkup(
+      createElement(ResultCard, {
+        result: {
+          ...result,
+          proposal: { restaurantId: id, slot: "19:00" },
+          options: [result.options![at]],
+        } as StoredResult,
+      }),
+    );
+
+  it("has no Reserve button for a walk-in place, which the plan says in words", () => {
+    const card = cardFor("walkin", 1);
+    expect(card).not.toContain('data-testid="plan-reserve"');
+    expect(card).toContain("Walk-in only: Google says it takes no reservations.");
+    expect(windowOf(card, "Open in Maps")).toContain('href="https://maps.google.com/?cid=walkin"');
+  });
+
+  it("opens the restaurant's own website where Google does not say, without claiming it takes reservations", () => {
+    const reserve = windowOf(cardFor("silent", 2), "Reserve");
+    expect(words(reserve)).toContain("Google doesn't say whether silent takes reservations. Its website will.|");
+    expect(words(reserve)).toContain("Restaurant's website|");
+    expect(reserve).toContain('href="https://silent.example/"');
+    expect(reserve).not.toContain("to reserve");
   });
 
   it('says "Open in Google Maps to reserve" on each option that takes reservations, and not on the others', () => {
@@ -292,19 +305,21 @@ describe("on the plan", () => {
     expect(links).toContain('href="tel:6503260983"');
   });
 
-  it("has no map button on a plan that is out of date", () => {
+  it("has no Reserve or map button on a plan that is out of date", () => {
     const card = renderToStaticMarkup(createElement(ResultCard, { result, date: "2026-12-05", stale: "changed" }));
     expect(card).not.toContain('data-testid="plan-map"');
+    expect(card).not.toContain('data-testid="plan-reserve"');
   });
 
   it("still has the way to the map on a plan stored before this, which has no such facts", () => {
     const old = { ...result, places: { books: place("books", {}) }, options: [result.options![0]] } as StoredResult;
     const card = renderToStaticMarkup(createElement(ResultCard, { result: old, date: "2026-12-05" }));
     expect(card).not.toContain("to reserve");
+    expect(card).not.toContain('data-testid="plan-reserve"');
     expect(windowOf(card, "Open in Maps")).toContain('href="https://maps.google.com/?cid=books"');
   });
 
-  it("keeps the buttons beside a plan in this order: sharing, the calendar, the map, the other places", () => {
+  it("keeps the buttons beside a plan in this order: sharing, the calendar, booking, the map, the other places", () => {
     const mine = [
       createElement("button", { type: "button", key: "s" }, "Share with the group"),
       createElement("button", { type: "button", key: "c" }, "Add to calendar"),
@@ -315,6 +330,12 @@ describe("on the plan", () => {
     const buttons = [...beside.replace(/<dialog.*?<\/dialog>/gs, "").matchAll(/<button[^>]*>(.*?)<\/button>/g)].map(
       (m) => m[1],
     );
-    expect(buttons).toEqual(["Share with the group", "Add to calendar", "Open in Maps", "See all 3 options"]);
+    expect(buttons).toEqual([
+      "Share with the group",
+      "Add to calendar",
+      "Reserve",
+      "Open in Maps",
+      "See all 3 options",
+    ]);
   });
 });
