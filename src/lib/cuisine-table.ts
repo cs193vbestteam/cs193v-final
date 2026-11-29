@@ -1164,6 +1164,49 @@ export function isMealCandidate(place: { primaryType?: string; types?: readonly 
   return types.some(isMealType) && !types.some((t) => SHOPS.has(t));
 }
 
+/**
+ * Places that are in the pool but are not where a group sits down for a meal (#289), by Google's
+ * main type for the place. Side tags do not count: a juice bar is tagged `vegetarian_restaurant`
+ * and `restaurant` too, and a restaurant with a `cafe` tag is still a restaurant.
+ *
+ * - `snack`: drinks, sweets and coffee, every type whose kind of place is a café (`STYLE_OF`):
+ *   a juice or açaí shop, an ice cream or dessert shop, a bakery, a coffee shop, a tea house.
+ *   Not a meal for anyone who has not said otherwise.
+ * - `bowl`: a salad-bowl counter. It serves a meal, so it is one unless the person says it is not.
+ *
+ * One exception to "side tags do not count": some of these places have the catch-all
+ * `restaurant` as their main type, or none, and then the tags are all there is to go by.
+ * - A juice or açaí tag is believed: no restaurant picks those up by accident, the way it
+ *   picks up `cafe` or `bakery`.
+ * - An ice cream, dessert or sweets tag is believed only when the place has no cuisine of its
+ *   own beside it. An açaí-bowl shop is tagged ice cream, dessert, vegan and Brazilian (for the
+ *   açaí); a pizza place that also bakes is tagged ice cream and dessert too, and is a restaurant.
+ */
+export type LightKind = "snack" | "bowl";
+const BOWL_TYPES = new Set<string>(["salad_shop"]);
+const JUICE_TAGS = new Set<string>(["juice_shop", "acai_shop"]);
+const SWEET_TAGS = new Set<string>(["ice_cream_shop", "dessert_shop", "confectionery", "candy_store"]);
+/** Restaurant tags Google gives juice, açaí and dessert shops, which say nothing about a meal being served. */
+const TAGS_ALONG = new Set<string>([
+  "restaurant",
+  "vegan_restaurant",
+  "vegetarian_restaurant",
+  "brazilian_restaurant",
+  "breakfast_restaurant",
+  "dessert_restaurant",
+]);
+export function lightKindOf(place: { primaryType?: string; types?: readonly string[] }): LightKind | null {
+  const main = place.primaryType;
+  if (main && main !== "restaurant") {
+    if (BOWL_TYPES.has(main)) return "bowl";
+    return STYLE_OF[main as PlaceFoodType] === "cafe" ? "snack" : null;
+  }
+  const types = place.types ?? [];
+  if (types.some((t) => JUICE_TAGS.has(t))) return "snack";
+  const ownCuisine = types.some((t) => t.endsWith("_restaurant") && !TAGS_ALONG.has(t));
+  return types.some((t) => SWEET_TAGS.has(t)) && !ownCuisine ? "snack" : null;
+}
+
 // ---------------------------------------------------------------------------------------
 // The ten cuisines the app knew before, for the transition
 // ---------------------------------------------------------------------------------------

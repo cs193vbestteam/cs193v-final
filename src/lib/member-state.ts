@@ -66,6 +66,13 @@ const ChatStateSchema = z.object({
    * plan's location and they would never know.
    */
   startTold: z.boolean().default(false),
+  /**
+   * The one question about quick counter places (#289; `quickPlacesStatus`). `due`: they said
+   * something that brings such places in (lighter food) and have not been asked. `asking`: the
+   * last reply asked, so a short "sure" in the next message is an answer to it. `asked`: it was
+   * asked earlier; it is not asked again whether or not they answered.
+   */
+  quickPlaces: z.enum(["due", "asking", "asked"]).nullable().default(null),
   /** Bookkeeping for the rule-based fallback only (extract-rules.ts). The model path ignores it. */
   rules: z
     .object({
@@ -97,6 +104,7 @@ export function emptyMemberState(): MemberState {
       lastAsked: null,
       alsoAsked: [],
       startTold: false,
+      quickPlaces: null,
       rules: { pending: null, probesAsked: [] },
     },
     startPoint: null,
@@ -172,6 +180,20 @@ export function allowedToAsk(state: MemberState): Variable[] {
   const optional = VARIABLES.filter((v) => !REQUIRED.includes(v));
   const extra = optional.some((v) => asked.includes(v)) ? [] : optional.filter((v) => !answered.includes(v));
   return VARIABLES.filter((v) => needed.includes(v) || extra.includes(v));
+}
+
+/**
+ * Where the question "is a quick counter place, like a juice bar or a salad-bowl spot, okay?"
+ * stands for this person (#289). It is for people who eat vegetarian or vegan, or asked for
+ * lighter food: those wishes are what bring juice bars and salad counters into a plan's places
+ * and make them score well. Decided here, like every other question; assistant.ts asks it.
+ */
+export function quickPlacesStatus(state: MemberState): "answered" | "asked" | "ask" | "none" {
+  if (state.prefs.quickPlaces !== undefined) return "answered";
+  if (state.chat.quickPlaces === "asking" || state.chat.quickPlaces === "asked") return "asked";
+  const diet = state.prefs.dietary ?? [];
+  if (state.chat.quickPlaces === "due" || diet.includes("vegetarian") || diet.includes("vegan")) return "ask";
+  return "none";
 }
 
 /** Whether what the person wants changed between two states. Chat bookkeeping does not count. */
@@ -370,6 +392,11 @@ export function describeState(state: MemberState): string[] {
     );
   if (prefs.style?.excluded?.length)
     lines.push(`Not this kind of place: ${prefs.style.excluded.map((s) => s.replaceAll("_", " ")).join(", ")}`);
+
+  if (prefs.quickPlaces)
+    lines.push(
+      `A quick counter place (a juice bar, a salad-bowl spot): ${prefs.quickPlaces === "ok" ? "fine" : "would rather have a sit-down restaurant"}`,
+    );
 
   if (prefs.features?.needed?.length)
     lines.push(`Needs: ${prefs.features.needed.map((f) => FEATURE_WORDS[f]).join(", ")}`);

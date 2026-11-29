@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { canAttend, optimize, otherStartTimes, rankOptions, satisfaction } from "@/lib/optimizer";
+import { canAttend, notAMealFor, optimize, otherStartTimes, rankOptions, satisfaction } from "@/lib/optimizer";
 import {
   MAX_ALTERNATIVES,
   OptimizerInputSchema,
@@ -211,6 +211,113 @@ describe("what Google does not say", () => {
     const result = optimize(input);
     expect(result).toEqual({ restaurantId: null, reason: "no_candidates" });
     expect(checkResult(input, result)).toEqual([]);
+  });
+});
+
+describe("a place that is not a meal (#289)", () => {
+  // The issue: "dinner after 6, under $40, 20 minutes, vegetarian, any food" and "free all
+  // evening, max $50, 25 minutes, any food" were settled on a juice bar.
+  const one: PersonPreferences = {
+    version: 1,
+    time: { unavailable: [{ from: "10:00", to: "17:00" }], strength: "mild" },
+    budget: { max: 40, strength: "must" },
+    travel: { maxMin: 20, strength: "must" },
+    dietary: ["vegetarian"],
+  };
+  const two: PersonPreferences = {
+    version: 1,
+    budget: { max: 50, strength: "must" },
+    travel: { maxMin: 25, strength: "must" },
+  };
+  // Cheap, close and tagged vegetarian, as Google tags juice bars: nothing they said counts against it.
+  const juicery = place("a-juicery", {
+    types: ["juice_shop", "vegan_restaurant", "vegetarian_restaurant", "restaurant"],
+    primaryType: "juice_shop",
+    style: ["cafe"],
+    price: { low: 10, high: 20 },
+    travelMin: { p1: 2, p2: 2 },
+  });
+  // Google does not say whether it has vegetarian food, which costs it a little for a vegetarian.
+  const trattoria = place("z-trattoria", {
+    types: ["italian_restaurant", "restaurant"],
+    primaryType: "italian_restaurant",
+    servesVegetarian: null,
+  });
+  const saladBowls = place("m-salad-bowls", {
+    types: ["salad_shop", "vegetarian_restaurant", "restaurant"],
+    primaryType: "salad_shop",
+    price: { low: 10, high: 20 },
+    travelMin: { p1: 1, p2: 1 },
+  });
+
+  it("does not settle a dinner on a juice bar when there is a restaurant, however well the juice bar scores", () => {
+    const input = group([one, two], [juicery, trattoria]);
+    const ranked = rankOptions(input);
+    const best = (id: string) => ranked.find((o) => o.restaurantId === id)!;
+    expect(best("a-juicery").welfare).toBeGreaterThan(best("z-trattoria").welfare);
+    expect(chosen(input).restaurantId).toBe("z-trattoria");
+  });
+
+  it("still chooses the juice bar when nothing else is open", () => {
+    expect(chosen(group([one, two], [juicery])).restaurantId).toBe("a-juicery");
+  });
+
+  it("puts having everyone there first: a juice bar all can come to beats a restaurant one cannot", () => {
+    const noVegetarianFood = { ...trattoria, servesVegetarian: false };
+    expect(chosen(group([one, two], [juicery, noVegetarianFood]))).toMatchObject({
+      restaurantId: "a-juicery",
+      cannotCome: 0,
+    });
+  });
+
+  it("counts it per person: one person saying a juice bar is fine does not send the other there", () => {
+    const fine = { ...one, quickPlaces: "ok" as const };
+    expect(chosen(group([fine, two], [juicery, trattoria])).restaurantId).toBe("z-trattoria");
+    // When both say so, it is a place like any other, and here the better one.
+    expect(chosen(group([fine, { ...two, quickPlaces: "ok" }], [juicery, trattoria])).restaurantId).toBe("a-juicery");
+  });
+
+  it("is a meal for someone who asked for that kind of place, or for the place by name", () => {
+    expect(notAMealFor(NOTHING, juicery)).toBe(true);
+    expect(notAMealFor({ version: 1, style: { wanted: ["cafe"], strength: "mild" } }, juicery)).toBe(false);
+    expect(notAMealFor({ version: 1, wantedRestaurants: [{ name: "A Juicery", id: "a-juicery" }] }, juicery)).toBe(
+      false,
+    );
+    // Lighter food is not a request for a juice bar: its tags match, its main type does not.
+    const light: PersonPreferences = {
+      version: 1,
+      cuisine: { scores: { vegetarian_restaurant: 1 }, strength: "mild" },
+    };
+    expect(notAMealFor(light, juicery)).toBe(true);
+  });
+
+  it("takes a salad-bowl place as a meal unless the person says it is not", () => {
+    expect(notAMealFor(NOTHING, saladBowls)).toBe(false);
+    expect(notAMealFor({ version: 1, quickPlaces: "ok" }, saladBowls)).toBe(false);
+    expect(notAMealFor({ version: 1, quickPlaces: "no" }, saladBowls)).toBe(true);
+    // Asked for by its food, it is a meal whatever they said about counter places.
+    const salad: PersonPreferences = {
+      version: 1,
+      quickPlaces: "no",
+      cuisine: { scores: { salad_shop: 1 }, strength: "mild" },
+    };
+    expect(notAMealFor(salad, saladBowls)).toBe(false);
+
+    expect(chosen(group([one, two], [saladBowls, trattoria])).restaurantId).toBe("m-salad-bowls");
+    expect(chosen(group([{ ...one, quickPlaces: "no" }, two], [saladBowls, trattoria])).restaurantId).toBe(
+      "z-trattoria",
+    );
+  });
+
+  it("goes by the main type: a restaurant with a café tag is a restaurant, a juice bar filed as one is not", () => {
+    const brunch = place("brunch", {
+      types: ["brunch_restaurant", "cafe", "bakery"],
+      primaryType: "brunch_restaurant",
+    });
+    expect(notAMealFor(NOTHING, brunch)).toBe(false);
+    const filedAsRestaurant = place("juice", { types: ["juice_shop", "vegan_restaurant"], primaryType: "restaurant" });
+    expect(notAMealFor(NOTHING, filedAsRestaurant)).toBe(true);
+    expect(notAMealFor(NOTHING, place("plain"))).toBe(false);
   });
 });
 

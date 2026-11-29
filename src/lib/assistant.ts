@@ -30,6 +30,7 @@ import {
   allowedToAsk,
   missingRequired,
   preferencesChanged,
+  quickPlacesStatus,
   timesIn,
   toRanges,
   type MemberState,
@@ -43,6 +44,7 @@ import {
   MEALS,
   PRIORITY_DIMS,
   PersonPreferencesSchema,
+  QUICK_PLACES,
   START_TIMES,
   STRENGTHS,
   STYLES,
@@ -149,6 +151,7 @@ const BLOCKS = {
     strength: StrengthIn,
   }),
   priority: z.array(z.enum(PRIORITY_DIMS)),
+  quickPlaces: z.enum(QUICK_PLACES),
   wantedRestaurants: Names,
   excludedRestaurants: Names,
   notes: z.array(
@@ -703,6 +706,10 @@ const NO_LIMIT_ON: Partial<Record<Variable, RegExp>> = {
   cuisine: /^\W*(?:any\s+(?:food|cuisine|kind)(?:\s+is\s+fine)?|any\s+kind\s+of\s+food)\W*$/i,
 };
 
+/** A message that speaks of quick counter places, or of wanting a sit-down restaurant instead. */
+const SPEAKS_OF_QUICK_PLACES =
+  /\b(?:juice\w*|smoothies?|a[cç]a[ií]|salad|bowls?|counter|grab[- ]and[- ]go|take[- ]?(?:out|away)|sit[- ]?down|(?:proper|real|actual) (?:restaurant|meal|dinner|lunch))\b/i;
+
 export function applyAssistantOutput(
   state: MemberState,
   output: AssistantOutput,
@@ -901,6 +908,19 @@ export function applyAssistantOutput(
 
   if (blocks.priority?.length) put("priority", uniq(blocks.priority));
 
+  // Whether a juice bar or a salad-bowl counter is a meal to them (#289). A new answer replaces
+  // the old one. Asking for lighter food is what makes the question due (member-state.ts); a
+  // vegetarian or vegan diet does too, and that is read from the record itself.
+  // The model's word is taken only where the person can have meant it: in the message after the
+  // question, or one that speaks of such a place. Left to itself it read "any food" as a yes,
+  // and the question was then never asked.
+  if (blocks.quickPlaces && (state.chat.quickPlaces === "asking" || SPEAKS_OF_QUICK_PLACES.test(latestMessage)))
+    put("quickPlaces", blocks.quickPlaces);
+  const quickPlaces =
+    state.chat.quickPlaces === "asking"
+      ? "asked"
+      : (state.chat.quickPlaces ?? (words.liked.some((m) => m.level === "leaning" && m.id === "light") ? "due" : null));
+
   // A name with no match yet is kept as it is and matched again once the plan's pool is complete
   // (pool-refresh.ts). The chat does not say "not found": at this point the pool is not final.
   const named = (names: readonly string[]) => names.map((name) => ({ name, id: matchRestaurant(name, pool) }));
@@ -1072,7 +1092,7 @@ export function applyAssistantOutput(
       ...(forgetStart && blocks.startText === undefined && blocks.travel?.startText === undefined
         ? { startPoint: null }
         : {}),
-      chat: { ...state.chat, answered: [...answered] },
+      chat: { ...state.chat, answered: [...answered], quickPlaces },
     },
     reply,
     asks: isVariable(output.asks) ? output.asks : null,
@@ -1165,6 +1185,33 @@ function tellStart(
   return { state: told, reply: reply + startNote(where) };
 }
 
+/** Asked by code, once, of someone who eats vegetarian or vegan or asked for lighter food (#289). */
+export const QUICK_PLACES_QUESTION =
+  " One more thing: would a quick counter place, like a juice bar or a salad-bowl spot, be okay for this meal, or should it be a sit-down restaurant?";
+/** A question in the reply that is already about such places. */
+const ASKS_QUICK_PLACES =
+  /\b(?:juice|smoothie|a[cç]a[ií]|salad[- ]bowl|counter[- ](?:service|place|spot)s?|grab[- ]and[- ]go)\b[^.!?]*\?/i;
+
+/**
+ * Juice bars and salad counters come into a plan through a vegetarian diet or a wish for lighter
+ * food, and whether one is a meal is the person's to say. So they are asked, once, in the reply
+ * to the message that made it relevant: after whatever else the reply asks, so it does not cost
+ * a message of its own. Not once the assistant's questions are used up. An answer is expected in
+ * the next message only (`asking`, then `asked`); no answer means a juice bar is not a meal for
+ * them (optimizer.ts).
+ */
+function askQuickPlaces(
+  before: MemberState,
+  turn: { state: MemberState; reply: string },
+): { state: MemberState; reply: string } {
+  const { state, reply } = turn;
+  if (quickPlacesStatus(state) !== "ask") return turn;
+  const asked: MemberState = { ...state, chat: { ...state.chat, quickPlaces: "asking" } };
+  if (ASKS_QUICK_PLACES.test(reply)) return { state: asked, reply };
+  if (before.chat.turns >= MAX_ASSISTANT_TURNS) return turn;
+  return { state: asked, reply: reply + QUICK_PLACES_QUESTION };
+}
+
 /** What the person is told when even the nearest place is past their travel limit. */
 export const reachNote = (minutes: number, how: string, from: string, limit: number) =>
   ` (The nearest places I have are about ${minutes} min ${how} from ${from}, more than the ${limit} you asked for. I'll pick the closest that suits the group, but it may go over.)`;
@@ -1208,7 +1255,7 @@ async function modelTurn(
   const applied = applyAssistantOutput(state, output, pool, latest);
   const located = await withStart(applied.state, applied.reply, applied.startText, pool);
   const placed = tellReach(state, tellStart(located, applied.startText !== undefined, pool, plan), pool);
-  const done = finishTurn(state, placed.state, placed.reply, applied.asks);
+  const done = askQuickPlaces(state, finishTurn(state, placed.state, placed.reply, applied.asks));
   return { ...done, changed: preferencesChanged(state, done.state), source: "llm" };
 }
 

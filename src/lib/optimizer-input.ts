@@ -26,6 +26,10 @@ export type DietaryNeed = (typeof DIETARY_NEEDS)[number];
 export const STYLES = ["fast_food", "casual", "fine_dining", "cafe", "bar"] as const;
 export type Style = (typeof STYLES)[number];
 
+/** A person's answer to "is a quick counter place, like a juice bar or a salad-bowl spot, okay?". */
+export const QUICK_PLACES = ["ok", "no"] as const;
+export type QuickPlaces = (typeof QUICK_PLACES)[number];
+
 export const PRIORITY_DIMS = ["time", "budget", "travel", "cuisine", "style"] as const;
 export type PriorityDim = (typeof PRIORITY_DIMS)[number];
 
@@ -277,6 +281,13 @@ export const PersonPreferencesSchema = z
     cuisine: CuisineSchema.optional(),
     style: StyleSchema.optional(),
     features: FeaturesSchema.optional(),
+    /**
+     * Whether a quick counter place is a meal to them: a juice or açaí bar, a salad-bowl spot
+     * (#289). Asked of people who eat vegetarian or want lighter food, because those are the
+     * places such a wish brings in. Left out when they were not asked or did not say: a juice
+     * bar is then not a meal for them and a salad-bowl place is (`notAMealFor` in optimizer.ts).
+     */
+    quickPlaces: z.enum(QUICK_PLACES).optional(),
     priority: uniqueList(z.enum(PRIORITY_DIMS), PRIORITY_DIMS.length).optional(),
     wantedRestaurants: z.array(NamedRestaurantSchema).max(LIMITS.namedRestaurants).optional(),
     excludedRestaurants: z.array(NamedRestaurantSchema).max(LIMITS.namedRestaurants).optional(),
