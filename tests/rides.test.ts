@@ -7,7 +7,7 @@ import { TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { createUser } from "@/lib/auth";
 import { encryptJson, scope } from "@/lib/crypto";
 import { db, resetDbForTests } from "@/lib/db";
-import { createEvent, getResult, joinEvent, runNegotiation, setReady } from "@/lib/events";
+import { createEvent, getResult, joinEvent, myDriverRoute, runNegotiation, setReady } from "@/lib/events";
 import type { ChatTurn } from "@/lib/extract";
 import { OPENING_MESSAGE } from "@/lib/extract-rules";
 import { travelMinutes, type TravelMode } from "@/lib/geo";
@@ -469,6 +469,9 @@ describe("the assistant asks everyone about rides, once", () => {
     const { state: after, replies } = await converse(["dinner, I eat everything"]);
     expect(replies[0].endsWith(RIDE_QUESTIONS.full + RIDE_START_HINT)).toBe(true);
     expect(RIDE_QUESTIONS.full).toContain("who drives and who rides with whom");
+    // A rider's starting point goes to their driver (route-links.ts): every version of the question says so.
+    for (const question of [...Object.values(RIDE_QUESTIONS), ...Object.values(RIDE_REMINDERS), RIDE_NAMED])
+      expect(question).toContain("a driver sees where to pick their riders up");
     expect(after.chat.ride).toBe("asking");
   });
 
@@ -550,7 +553,9 @@ describe("the assistant asks everyone about rides, once", () => {
     const own = "Got it. Do you want a ride from someone else, or will you drive alone?";
     stubModel(() => ({ reply: own, update: { travel: { mode: "drive" } } }));
     const { state: after, replies } = await converse(["I have a car"]);
-    expect(replies[0]).toBe(`${own} The plan shows the group who drives and who rides with whom.`);
+    expect(replies[0]).toBe(
+      `${own} The plan shows the group who drives and who rides with whom, and a driver sees where to pick their riders up.`,
+    );
     expect(after.chat.ride).toBe("asking");
   });
 
@@ -713,7 +718,7 @@ describe("a plan with rides", () => {
   });
 
   let n = 0;
-  type Who = { name: string; mode: TravelMode | null; ride?: RideAnswer };
+  type Who = { name: string; mode: TravelMode | null; ride?: RideAnswer; start?: { lat: number; lng: number } };
   async function plan(people: Who[]) {
     const users = [];
     for (const p of people)
@@ -727,7 +732,7 @@ describe("a plan with rides", () => {
         ...empty,
         prefs: { version: 1, ...(people[i].ride ? { ride: people[i].ride } : {}) },
         travelMode: people[i].mode,
-        startPoint: null,
+        startPoint: people[i].start ? { label: `${people[i].name}'s start`, ...people[i].start! } : null,
         chat: { ...empty.chat, answered: ["time", "diet"] },
       };
       await client.execute({
@@ -773,7 +778,8 @@ describe("a plan with rides", () => {
     await runNegotiation(event.id, users[0].id);
     const result = (await getResult(event.id, users[3].id))!;
     expect(result.rides).toEqual({
-      cars: [{ driver: "Sam", riders: ["Alex"], free: 1 }],
+      // With who they are beside their names: the member ids the page already has for the group.
+      cars: [{ driver: "Sam", riders: ["Alex"], free: 1, driverId: users[0].id, riderIds: [users[1].id] }],
       rideshares: [["Pat"]],
       noSeat: [],
     });
@@ -790,7 +796,7 @@ describe("a plan with rides", () => {
       { name: "Alex", mode: "walk", ride: { accepts: true } },
     ]);
     await runNegotiation(pair.event.id, pair.users[0].id);
-    expect((await getResult(pair.event.id, pair.users[1].id))!.rides?.cars).toEqual([
+    expect((await getResult(pair.event.id, pair.users[1].id))!.rides?.cars).toMatchObject([
       { driver: "Sam", riders: ["Alex"], free: 0 },
     ]);
 
@@ -802,5 +808,93 @@ describe("a plan with rides", () => {
     const result = (await getResult(silent.event.id, silent.users[0].id))!;
     expect(result.rides).toBeUndefined();
     expect(renderToStaticMarkup(createElement(ResultCard, { result }))).not.toContain("Getting there:");
+  });
+
+  describe("the driver's route in a map app", () => {
+    const SAM = { lat: 37.42, lng: -122.17 };
+    const ALEX = { lat: 37.425, lng: -122.165 };
+    const group = (): Who[] => [
+      { name: "Sam", mode: "drive", ride: { seats: 2 }, start: SAM },
+      { name: "Alex", mode: "walk", ride: { accepts: true }, start: ALEX },
+      // Rides with Sam too, and never said where from.
+      { name: "Jo", mode: "transit", ride: { accepts: true } },
+      { name: "Kim", mode: "drive" },
+    ];
+    async function settled() {
+      const { event, users } = await plan(group());
+      await runNegotiation(event.id, users[0].id);
+      const result = (await getResult(event.id, users[0].id))!;
+      return { event, users, result, proposal: result.proposal! };
+    }
+
+    it("gives the driver links that go from their start, by each rider, to the place", async () => {
+      const { event, users, result, proposal } = await settled();
+      expect(result.rides?.cars[0]).toMatchObject({ driver: "Sam" });
+      const route = (await myDriverRoute(event.id, users[0].id))!;
+      // The same riders, in the same order, as the plan shows for Sam's car.
+      expect(route.stops).toEqual(result.rides!.cars[0].riders);
+      expect([...route.stops].sort()).toEqual(["Alex", "Jo"]);
+      expect(route.unplaced).toEqual(["Jo"]);
+
+      const google = new URL(route.google).searchParams;
+      expect(route.google.startsWith("https://www.google.com/maps/dir/?api=1")).toBe(true);
+      expect(google.get("travelmode")).toBe("driving");
+      expect(google.get("origin")).toBe("37.420000,-122.170000");
+      // Alex is a stop; Jo gave no start, so is named and not on the map.
+      expect(google.get("waypoints")).toBe("37.425000,-122.165000");
+      // These made-up places have no address, so the place is given by where it is, and by Google's id.
+      expect(google.get("destination")).toMatch(/^37\.\d+,-122\.\d+$/);
+      expect(result.places[proposal.restaurantId].address).toBeUndefined();
+      expect(google.get("destination_place_id")).toBe(proposal.restaurantId);
+
+      const apple = new URL(route.apple);
+      expect(apple.origin + apple.pathname).toBe("https://maps.apple.com/directions");
+      expect(apple.searchParams.get("source")).toBe("37.420000,-122.170000");
+      expect(apple.searchParams.getAll("waypoint")).toEqual(["37.425000,-122.165000"]);
+      expect(apple.searchParams.get("mode")).toBe("driving");
+    });
+
+    it("gives it to nobody else: not a rider, not someone driving alone, not someone outside the plan", async () => {
+      const { event, users } = await settled();
+      expect(await myDriverRoute(event.id, users[1].id)).toBeNull();
+      expect(await myDriverRoute(event.id, users[2].id)).toBeNull();
+      expect(await myDriverRoute(event.id, users[3].id)).toBeNull();
+      const outsider = await createUser({ email: `out${n++}@test.dev`, displayName: "Eve", password: "password123" });
+      await expect(myDriverRoute(event.id, outsider.id)).rejects.toThrow();
+    });
+
+    it("follows the plan as it is shown, not a fresh calculation, when someone reopens their answers", async () => {
+      const { event, users, result } = await settled();
+      const before = await myDriverRoute(event.id, users[0].id);
+      // Alex reopens their answers: the plan on the page is unchanged until it is run again, and so is the route.
+      await setReady(event.id, users[1].id, false);
+      const after = await myDriverRoute(event.id, users[0].id);
+      expect(after?.stops).toEqual(result.rides!.cars[0].riders);
+      expect(after?.google).toBe(before?.google);
+    });
+
+    it("gives no route for a plan stored before cars carried who is in them", async () => {
+      const { event, users, result } = await settled();
+      const old = {
+        ...result,
+        rides: {
+          ...result.rides!,
+          cars: result.rides!.cars.map(({ driver, riders, free }) => ({ driver, riders, free })),
+        },
+      };
+      const client = await db();
+      await client.execute({
+        sql: "UPDATE events SET result_json = ? WHERE id = ?",
+        args: [encryptJson(old, scope.plan(event.id, "result")), event.id],
+      });
+      expect(await myDriverRoute(event.id, users[0].id)).toBeNull();
+    });
+
+    it("keeps where riders start out of what the whole group reads", async () => {
+      const { result } = await settled();
+      const stored = JSON.stringify(result);
+      expect(stored).not.toContain("37.425");
+      expect(stored).not.toContain("Alex's start");
+    });
   });
 });

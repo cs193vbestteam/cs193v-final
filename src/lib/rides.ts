@@ -72,7 +72,19 @@ export type Rides<T = string> = {
    * Every driver with room, and who rides with them. `free` is the seats nobody took. `ordered`:
    * the riders are in the order they are picked up, worked out for the chosen place.
    */
-  cars: { driver: T; riders: T[]; free: number; ordered?: true }[];
+  cars: {
+    driver: T;
+    riders: T[];
+    free: number;
+    ordered?: true;
+    /**
+     * Who they are, beside their names, on a plan's stored rides: the member ids the page already
+     * has for everyone in the group. They let the driver of a car be given their own route
+     * (route-links.ts) for exactly the car the plan shows, whatever anyone is called.
+     */
+    driverId?: string;
+    riderIds?: string[];
+  }[];
   /** Groups sharing an Uber or Lyft; a group of one rides alone. */
   rideshares: T[][];
   /** Wanted a ride, got no seat, and is not taking an Uber or Lyft. */

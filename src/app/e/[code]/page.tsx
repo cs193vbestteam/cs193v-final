@@ -2,7 +2,6 @@ import { cache } from "react";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { AddToCalendar } from "@/components/AddToCalendar";
 import { Avatar } from "@/components/Avatar";
 import { PlanDangerZone } from "@/components/DangerActions";
 import { AutoRefresh, CopyInvite, NegotiateButton, ShareMessage } from "@/components/GroupActions";
@@ -25,6 +24,7 @@ import {
   getResult,
   isMember,
   listMembers,
+  myDriverRoute,
   planPulse,
 } from "@/lib/events";
 import { avatarFor, groupAvatars } from "@/lib/avatar";
@@ -110,6 +110,12 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
     result?.proposal && result.status !== "no_deal" && result.engine === "optimizer"
       ? await myPlanMatches(event.id, user.id, result.proposal)
       : [];
+  // For someone driving others: their own route, with where each rider starts. Theirs alone, and
+  // only asked for when the plan has a car with riders in it at all.
+  const driving =
+    result?.proposal && result.status !== "no_deal" && result.rides?.cars.some((c) => c.riders.length > 0)
+      ? await myDriverRoute(event.id, user.id)
+      : null;
   const chosen =
     result?.proposal && result.status !== "no_deal"
       ? (result.places?.[result.proposal.restaurantId] ?? getRestaurant(result.proposal.restaurantId))
@@ -207,9 +213,9 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           cost: `~$${chosen.pricePerPerson}/person`,
           kind: ("kind" in chosen && chosen.kind) || chosen.cuisine || "restaurant",
         }}
+        // The plan in the person's own calendar, in the same window. Only for a plan with a date.
+        calendar={event.date ? { fileUrl: `/e/${code}/calendar.ics`, googleUrl: googleCalendar } : null}
       />
-      {/* The plan in the person's own calendar. Only for a plan with a date. */}
-      {event.date && <AddToCalendar fileUrl={`/e/${code}/calendar.ics`} googleUrl={googleCalendar} />}
     </>
   );
   const rerun = (
@@ -285,6 +291,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               date={event.date}
               stale={stale}
               mine={mine}
+              route={driving}
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
               rerun={rerun}

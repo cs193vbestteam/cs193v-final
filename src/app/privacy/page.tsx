@@ -135,9 +135,11 @@ export default function PrivacyPage() {
           </p>
           <p>
             Where you start is used to work out your trip and, if you answered about rides, to decide who rides with
-            whom. It is never shown to your group. But people are put in the car that passes nearest to them, so who you
-            ride with can suggest roughly where you are coming from. A wide area, such as &quot;Stanford campus&quot;,
-            is enough for this; you do not need to give an address.
+            whom. It is not shown to your group, with one exception: if you ride in someone&apos;s car, that driver gets
+            your starting point as a stop on their route, so they can pick you up. Your assistant says so when it asks
+            about rides. Nobody else sees it. But people are put in the car that passes nearest to them, so who you ride
+            with can suggest roughly where you are coming from. A wide area, such as &quot;Stanford campus&quot;, is
+            enough for this; you do not need to give an address.
           </p>
         </Section>
 

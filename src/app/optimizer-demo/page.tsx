@@ -107,7 +107,7 @@ export default function OptimizerDemoPage() {
 
   return (
     <div className="mt-12">
-      <p className="eyebrow">Local demo · made-up people · no model involved</p>
+      <p className="eyebrow">Local demo · made-up people</p>
       <h1 className="display mt-4 text-5xl">
         The optimizer, <em>nine groups.</em>
       </h1>

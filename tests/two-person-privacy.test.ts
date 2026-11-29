@@ -106,7 +106,7 @@ describe("a two-person plan shows the outcome only", () => {
     const html = card(result);
     expect(html).toContain(result.places[result.proposal!.restaurantId].name);
     expect(html).toContain("Everyone can come");
-    expect(html).toMatch(/How it was decided: \d+ options, 2 people, no model/);
+    expect(html).toMatch(/How it was decided: \d+ options, (?:<!-- -->)?2(?:<!-- -->)? ?people</);
     expect(html).not.toMatch(VERDICTS);
     expect(html).not.toMatch(DIM_WORDS);
     expect(html).not.toMatch(/How they decided|Round \d|concession|bucket|dimension name|Works for \d/i);
@@ -216,7 +216,7 @@ describe("plans of three or more", () => {
     const html = card(result);
     expect(html).toContain("Works for 2 of 3");
     expect(html).toContain("one person");
-    expect(html).toMatch(/How it was decided: \d+ options, 3 people, no model/);
+    expect(html).toMatch(/How it was decided: \d+ options, (?:<!-- -->)?3(?:<!-- -->)? ?people</);
     expect(html).not.toMatch(/Alice|Bob|Cara|How they decided|Round \d|stays hidden/);
     expect(html).not.toMatch(VERDICTS);
     // The shortlist: the plan on top, the other places under it, each one a different place that
