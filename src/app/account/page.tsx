@@ -97,11 +97,12 @@ export default async function AccountPage() {
         </section>
       )}
 
-      <section data-arrive className="card mt-5">
+      {/* "Leave" in a guest's header comes here. */}
+      <section data-arrive id="leave" className="card mt-5 scroll-mt-24">
         <h2 className="font-serif text-xl">Delete account</h2>
         <p className="mt-2 text-sm text-ink-2">Removes everything Settle stores about you.</p>
         <div className="mt-4">
-          <DeleteAccountForm />
+          <DeleteAccountForm guest={user.guest} />
         </div>
       </section>
     </div>

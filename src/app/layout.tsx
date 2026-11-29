@@ -79,11 +79,17 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                   <HeaderAvatar name={avatarFor(user.id)} />
                   <span className="link">Account</span>
                 </Link>
-                {/* A guest has nothing to log back in with, so logging out would strand what they said. */}
+                {/* A guest has nothing to log back in with, so logging out would strand what they said:
+                    they keep it by adding an email, or leave by deleting it, which the account page confirms. */}
                 {user.guest ? (
-                  <Link href="/signup" className="btn-ghost btn-sm">
-                    Save account
-                  </Link>
+                  <>
+                    <Link href="/signup" className="btn-ghost btn-sm">
+                      Save account
+                    </Link>
+                    <Link href="/account#leave" className="link text-sm text-ink-2">
+                      Leave
+                    </Link>
+                  </>
                 ) : (
                   <button className="btn-ghost btn-sm">Log out</button>
                 )}

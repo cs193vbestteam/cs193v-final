@@ -63,3 +63,36 @@ test("a guest joins with the plan code, then keeps the plan by adding an email",
   await expect(guest.getByLabel("Plan name")).toBeVisible();
   await expect(guest.getByRole("link", { name: /Guest dinner/ })).toBeVisible();
 });
+
+test("a guest deletes what they left, with no password to give", async ({ browser }) => {
+  const owner = await (await browser.newContext({ extraHTTPHeaders: FROM })).newPage();
+  await owner.goto("/signup");
+  await owner.getByLabel("Name your friends will see").fill("Ana");
+  await owner.getByLabel("Email").fill(`ana-guest-${run}@e2e.test`);
+  await owner.getByLabel("Password").fill(password());
+  await owner.getByRole("button", { name: "Create account" }).click();
+  await owner.getByLabel("Plan name").fill("Guest lunch");
+  await owner.getByRole("button", { name: "Start a plan" }).click();
+  await owner.waitForURL(/\/e\//);
+  const code = new URL(owner.url()).pathname.split("/").pop()!;
+
+  const guest = await (await browser.newContext({ extraHTTPHeaders: FROM })).newPage();
+  await guest.goto(`/guest?code=${code}`);
+  await guest.getByLabel("Name your friends will see").fill("Gil");
+  await guest.getByRole("button", { name: "Continue as a guest" }).click();
+  await guest.waitForURL(`**/e/${code}`);
+
+  // A guest has no "Log out": "Leave" in the header is the way out.
+  await guest.getByRole("link", { name: "Leave", exact: true }).click();
+  await expect(guest).toHaveURL(/\/account#leave$/);
+  await guest.getByRole("button", { name: "Delete my account…" }).click();
+  await expect(guest.getByLabel("Confirm with your password")).toHaveCount(0);
+  await guest.getByRole("button", { name: "Delete account permanently" }).click();
+
+  // Gone and signed out: the plan asks for an account again, and the group no longer lists them.
+  await expect(guest.getByRole("link", { name: "Log in" }).first()).toBeVisible();
+  await guest.goto(`/e/${code}`);
+  await expect(guest).toHaveURL(/\/login/);
+  await owner.reload();
+  await expect(owner.getByText("Gil", { exact: true })).toHaveCount(0);
+});
