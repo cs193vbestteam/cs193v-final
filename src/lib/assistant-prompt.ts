@@ -5,6 +5,8 @@ import {
   describeState,
   missingRequired,
   quickPlacesStatus,
+  rideJustAsked,
+  rideStatus,
   type MemberState,
   type Variable,
 } from "./member-state";
@@ -68,7 +70,7 @@ The meal is on one day, the plan's date in STATE. When they say different things
 
 budget, dollars per person. ideal = what they would like to spend; max = the most they would go to. "Around 30" is ideal 30. "Under 40" is max 40, strength must. "30ish but could do 50" is ideal 30, max 50. "At least 50" or "somewhere nice, $50 and up" is ideal 50 with NO max: a floor is not a ceiling. "$" is 20, "$$" 40, "$$$" 70, "$$$$" 120.
 
-travel, minutes one way: idealMin and maxMin, like budget. mode is how they get there, from ${LIST(TRAVEL_MODES)}: "a ten minute walk" is maxMin 10, mode walk; "a short drive" is mode drive; leave mode out when they have not said. startText (its own field, beside travel) is where they are coming from, in their words ("Stanford Main Quad", "near University Ave and Emerson"); code finds it on the map and tells them if it cannot, so do not promise it worked. Never guess a start or a mode.
+travel, minutes one way: idealMin and maxMin, like budget. mode is how they get there, from ${LIST(TRAVEL_MODES)}: "a ten minute walk" is maxMin 10, mode walk; "a short drive" is mode drive; an Uber, a Lyft or a taxi is mode rideshare; leave mode out when they have not said. startText (its own field, beside travel) is where they are coming from, in their words ("Stanford Main Quad", "near University Ave and Emerson"); code finds it on the map and tells them if it cannot, so do not promise it worked. Never guess a start or a mode.
 
 dietary: only ${LIST(DIETARY_NEEDS)}, the diets restaurants can be checked for. "Nothing", "I eat everything", "no allergies", "no restrictions" is nothingTheyCannotEat = true: that question is answered, so do not ask it again and do not write a note for it. An allergy goes in notes with type "allergy", in their words, and you never say it will be filtered, avoided or kept out of their options (code adds what is true about it); "no pork", "no cilantro" go in notes with type "other". No fish or seafood is cuisine.excluded ["seafood"]. "I can't do spicy food" is cuisine.avoided ["spicy"]. A diet said as a kind of food ("vegetarian food", "halal places") is dietary. Whenever a message says what they cannot eat, in any form, also set saidWhatTheyCannotEat = true.
 
@@ -84,6 +86,8 @@ features: what the place itself should offer, from this list only: ${LIST(FEATUR
 - needed: they cannot go without it: access, and who is coming ("my dad uses a wheelchair", "we're bringing our toddler").
 - wanted: nice to have ("somewhere we can sit outside if it's nice"). When unsure, wanted.
 Work out which one fits from what they mean. Something about the place that is not on the list (quiet, a view) goes in notes.
+
+ride: carpooling. seats = how many OTHER people they can drive ("I can take three", "I have room for two more"); 0 when they are driving but have no room. accepts = whether they would take a ride from someone in the group: true ("sure", "that would be great", "if someone's driving"), false ("no thanks", "I'll make my own way"). A driver gets seats and no accepts. Uber, Lyft or a taxi is travel mode rideshare, and they can still accept a ride. Code asks everyone about this once, in its own words after your reply, so do not ask about rides yourself; STATE says when it has just been asked, and then a short "yes", "no" or a bare number answers it (a number is seats, never dollars or minutes). Outside that, record it only when they speak of driving others or getting a ride.
 
 quickPlaces: whether a quick counter place counts as this meal for them: a juice or açaí bar, a smoothie place, a salad-bowl spot, somewhere with little or no seating. ok: they are fine with one ("sure", "a juice bar works", "I love those salad-bowl places"). no: they want a proper sit-down restaurant ("no, a real restaurant", "not a smoothie place"). Code asks this once of people who eat vegetarian or vegan or want lighter food, in its own words after your reply, so do not ask it yourself; STATE says when it has been asked, and a short "yes", "fine" or "no" right after it is the answer to it. Outside that, record it only when they speak of such a place themselves; "any food", "anything is fine" and "no restrictions" are about cuisine and diet and say nothing here. Wanting a café, dessert or coffee is style, not this.
 
@@ -170,6 +174,23 @@ function quickPlacesLine(state: MemberState): string[] {
   return [];
 }
 
+/** Where the question about rides stands, once it has been asked. */
+function rideLine(state: MemberState): string[] {
+  if (rideStatus(state) === "answered" || state.chat.ride === null) return [];
+  if (rideJustAsked(state))
+    return [
+      "Rides: your last message ended with code's question about how they are getting there and about rides. Record what this message answers of it: travel mode, ride.seats (a bare number is seats), ride.accepts (a bare yes or no). Do not ask how they travel or about rides yourself.",
+    ];
+  // Whether it is asked once more is code's to decide (rideStatus), never the model's.
+  if (state.chat.ride === "asked")
+    return [
+      "Rides: code asked how they are getting there and about rides, and they did not answer. Code will ask once more after your reply. Do not ask how they travel or about rides yourself.",
+    ];
+  return [
+    "Rides: code has asked twice how they are getting there and about rides, and they did not answer. Do not ask how they travel, or about rides, again in any form; record either only if they bring it up.",
+  ];
+}
+
 /** The per-request half of the prompt. Written by code from the stored state; same lines every time. */
 export function stateBlock(state: MemberState, plan?: PlanContext): string {
   const words = describeState(state);
@@ -190,6 +211,7 @@ export function stateBlock(state: MemberState, plan?: PlanContext): string {
         : 'Topics that have not come up: none. Ask only if something they said needs a detail to be usable; otherwise invite them to add anything or press "I\'m done".',
     startLine(state),
     ...quickPlacesLine(state),
+    ...rideLine(state),
     `Still needed before they can press "I'm done": ${required.length ? required.join(", ") : "nothing"}`,
     `Replies you have left: ${left} of ${MAX_ASSISTANT_TURNS}`,
   ].join("\n");
@@ -229,7 +251,7 @@ export const TOOL = {
         type: "array",
         items: {
           type: "string",
-          enum: ["time", "budget", "travel", "start", "dietary", "cuisine", "style", "features"],
+          enum: ["time", "budget", "travel", "start", "dietary", "cuisine", "style", "features", "ride"],
         },
         description:
           "What they took back altogether in this message, so it should no longer be recorded. start is where they are coming from.",
@@ -333,6 +355,14 @@ export const TOOL = {
               },
               wanted: { type: "array", items: { type: "string", enum: [...FEATURES] }, description: "Nice to have." },
               strength: STRENGTH,
+            },
+          },
+          ride: {
+            type: "object",
+            description: "Carpooling: what they can offer or would take.",
+            properties: {
+              seats: { type: "integer", description: "How many other people they can drive. 0: driving, no room." },
+              accepts: { type: "boolean", description: "Whether they would take a ride from someone in the group." },
             },
           },
           quickPlaces: {

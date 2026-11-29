@@ -73,6 +73,16 @@ const ChatStateSchema = z.object({
    * asked earlier; it is not asked again whether or not they answered.
    */
   quickPlaces: z.enum(["due", "asking", "asked"]).nullable().default(null),
+  /**
+   * The question about rides (`rideStatus`; rides.ts): how they are getting there, whether
+   * they can drive others, whether they would take a ride. It is asked, and asked once more,
+   * gently, if the next message does not answer it; then it is left alone.
+   *   `asking`     the last reply asked, so a short "sure" or "3" in the next message answers it
+   *   `asked`      that message did not answer: the reminder is due
+   *   `reminding`  the last reply was the reminder, and is answered like the question
+   *   `done`       the reminder went unanswered too; not asked again
+   */
+  ride: z.enum(["asking", "asked", "reminding", "done"]).nullable().default(null),
   /** Bookkeeping for the rule-based fallback only (extract-rules.ts). The model path ignores it. */
   rules: z
     .object({
@@ -105,6 +115,7 @@ export function emptyMemberState(): MemberState {
       alsoAsked: [],
       startTold: false,
       quickPlaces: null,
+      ride: null,
       rules: { pending: null, probesAsked: [] },
     },
     startPoint: null,
@@ -196,11 +207,35 @@ export function quickPlacesStatus(state: MemberState): "answered" | "asked" | "a
   return "none";
 }
 
+/**
+ * Where the question about rides stands for this person. Everyone is asked: a carpool only
+ * works when every car and everyone who needs a seat is known. Someone who does not answer is
+ * reminded once (`remind`), kindly, and after that it is theirs to bring up: they count as not
+ * driving and not wanting a ride, and the plan does not name them. Answering it either way
+ * settles it. Whether a plan can use the answer at all (its places need coordinates) is the
+ * asker's to check (assistant.ts).
+ */
+export function rideStatus(state: MemberState): "answered" | "ask" | "remind" | "asked" {
+  if (state.prefs.ride !== undefined) return "answered";
+  if (state.chat.ride === null) return "ask";
+  return state.chat.ride === "asked" ? "remind" : "asked";
+}
+
+/** The last reply asked about rides (the question or its reminder), so this message may be the answer. */
+export const rideJustAsked = (state: MemberState): boolean =>
+  state.chat.ride === "asking" || state.chat.ride === "reminding";
+
+/** How this person said they travel, wherever it is kept: with their travel limit, or beside it. */
+export const travelModeOf = (state: MemberState): TravelMode | null =>
+  state.prefs.travel?.mode ?? state.travelMode ?? null;
+
 /** Whether what the person wants changed between two states. Chat bookkeeping does not count. */
 export function preferencesChanged(before: MemberState, after: MemberState): boolean {
   return (
     JSON.stringify(before.prefs) !== JSON.stringify(after.prefs) ||
-    JSON.stringify(before.startPoint) !== JSON.stringify(after.startPoint)
+    JSON.stringify(before.startPoint) !== JSON.stringify(after.startPoint) ||
+    // How they travel decides who needs a seat (rides.ts), even with no travel limit to carry it.
+    before.travelMode !== after.travelMode
   );
 }
 
@@ -326,6 +361,7 @@ export const MODE_WORDS: Record<TravelMode, string> = {
   bike: "by bike",
   drive: "by car",
   transit: "by transit",
+  rideshare: "by Uber or Lyft",
 };
 
 /** What the assistant has recorded, in plain words. Shown ONLY to the person it is about. */
@@ -366,6 +402,13 @@ export function describeState(state: MemberState): string[] {
   } else if (state.travelMode) lines.push(`Travel: ${MODE_WORDS[state.travelMode]}, no limit given`);
   else if (settled("travel")) lines.push("Travel: any distance");
   if (state.startPoint) lines.push(`Coming from: ${state.startPoint.label}`);
+  // Shown to the group by name in the plan, and said so when it was asked.
+  const { seats, accepts } = prefs.ride ?? {};
+  if (seats)
+    lines.push(`Rides: can take ${seats} ${seats === 1 ? "person" : "people"} (the plan names you as a driver)`);
+  else if (seats === 0) lines.push("Rides: driving, with no room for others");
+  else if (accepts) lines.push("Rides: would take a ride (the plan names who rides with whom)");
+  else if (accepts === false) lines.push("Rides: no ride needed");
 
   const allergies = (prefs.notes ?? []).filter((n) => n.type === "allergy");
   if (prefs.dietary?.length) lines.push(`Diet: ${prefs.dietary.join(", ")}`);

@@ -5,6 +5,7 @@ import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
+import { describeRides } from "@/lib/rides";
 
 export const DIM_LABEL: Record<Dim, string> = {
   time: "timing",
@@ -52,6 +53,7 @@ export function ResultCard({
   rerun?: React.ReactNode;
 }) {
   const when = (slot: string) => formatWhen(date, slot);
+  const rideLines = result.rides ? describeRides(result.rides) : [];
   const place = (id: string) => result.places?.[id] ?? getRestaurant(id);
   const r = result.proposal ? place(result.proposal.restaurantId) : undefined;
   // The optimizer's results say who can come, not who agreed: it does not ask anyone to accept.
@@ -173,6 +175,18 @@ export function ResultCard({
               <p className="mt-4 max-w-2xl text-sm text-ink-2" data-testid="place-offers">
                 {offers.join(" · ")}
               </p>
+            )}
+            {rideLines.length > 0 && !stale && (
+              // Who drives whom, by name: the people in it answered their assistant's question about
+              // rides, which says the plan names them (rides.ts). The same lines for everyone.
+              <div className="mt-4 max-w-2xl text-sm text-ink-2" data-testid="rides">
+                <span className="font-medium">Getting there:</span>
+                <ul className="mt-1 space-y-0.5">
+                  {rideLines.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              </div>
             )}
             {mine.length > 0 && !stale && (
               <p className="mt-2 max-w-2xl text-sm text-ink-2" data-testid="for-you">

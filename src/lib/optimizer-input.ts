@@ -257,6 +257,17 @@ const FeaturesSchema = z
     if (both.length > 0) ctx.addIssue({ code: "custom", message: `${both[0]} is both needed and wanted` });
   });
 
+/** The most people one driver can offer to take (the same number as rides.ts, which cannot be imported here). */
+const MAX_RIDE_SEATS = 7;
+const RideSchema = z
+  .strictObject({
+    seats: z.number().int().min(0).max(MAX_RIDE_SEATS).optional(),
+    accepts: z.boolean().optional(),
+  })
+  .refine((r) => r.seats !== undefined || r.accepts !== undefined, {
+    message: "ride needs seats or accepts; leave it out otherwise",
+  });
+
 /** The name as the person typed it, and the candidate it was matched to by code (or null). */
 const NamedRestaurantSchema = z.strictObject({
   name: z.string().trim().min(1).max(LIMITS.nameChars),
@@ -281,6 +292,12 @@ export const PersonPreferencesSchema = z
     cuisine: CuisineSchema.optional(),
     style: StyleSchema.optional(),
     features: FeaturesSchema.optional(),
+    /**
+     * Rides (rides.ts). `seats`: they drive and can take this many others; 0 is a driver with no
+     * room. `accepts`: whether they would take a ride from someone in the group. Whoever
+     * answers is named in the plan with their ride, and is told so when asked.
+     */
+    ride: RideSchema.optional(),
     /**
      * Whether a quick counter place is a meal to them: a juice or açaí bar, a salad-bowl spot
      * (#289). Asked of people who eat vegetarian or want lighter food, because those are the

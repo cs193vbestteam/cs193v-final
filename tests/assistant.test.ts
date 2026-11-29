@@ -1558,7 +1558,13 @@ describe("a travel limit needs a starting point", () => {
   const located = RESTAURANTS.map((r, i) => ({ ...r, location: { lat: 37.44 + i * 0.001, lng: -122.16 } }));
   const plan = { date: "2026-11-28", location: "Palo Alto, CA" };
   const walk = { travel: { maxMin: 10, mode: "walk", strength: "must" } };
-  const say = (text: string, from = emptyMemberState(), pool: typeof RESTAURANTS = located) =>
+  // These are about the start point. The question about rides, which a plan with places on the
+  // map also asks (rides.test.ts), has been asked and left unanswered here, so no reply ends with it.
+  const rideAsked = (): MemberState => ({
+    ...emptyMemberState(),
+    chat: { ...emptyMemberState().chat, ride: "done" },
+  });
+  const say = (text: string, from = rideAsked(), pool: typeof RESTAURANTS = located) =>
     assistantTurn([{ role: "user", content: text }], from, pool, { plan });
   const key = process.env.GOOGLE_PLACES_API_KEY;
   beforeEach(() => {
@@ -1615,7 +1621,7 @@ describe("a travel limit needs a starting point", () => {
   it("asks which a bare number is when no question about a number was asked, and keeps what they said before", async () => {
     stubModel(() => ({ reply: "$20 a person, got it.", asks: "none", update: { budget: { ideal: 20 } } }));
     const before = {
-      ...emptyMemberState(),
+      ...rideAsked(),
       prefs: { version: 1 as const, budget: { ideal: 40, strength: "mild" as const } },
     };
     const turn = await say("20", before);

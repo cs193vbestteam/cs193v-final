@@ -1,10 +1,11 @@
 import "server-only";
 import { decryptJson, decryptOrPlain, scope } from "./crypto";
 import { db } from "./db";
-import { byJoinOrder, readStatus, STATUS_COLUMNS } from "./member-status";
-import { assembleOptimizerInput, type OptimizerInput } from "./optimizer-handoff";
+import { byJoinOrder, prefixed, readStatus, STATUS_COLUMNS } from "./member-status";
+import { assembleOptimizerInput, ridePeople, type OptimizerInput } from "./optimizer-handoff";
 import { todayPacific } from "./plan-date";
 import { poolForEvent } from "./pool";
+import { hasRides, planRides, relabel, type Destination, type Rides } from "./rides";
 import { scenarioFor } from "./scenario";
 
 /**
@@ -16,12 +17,24 @@ import { scenarioFor } from "./scenario";
  * passed to the optimizer, never to a page or a log.
  *
  * `ready` and `members` are counts, so the caller can refuse to run before everyone is done.
+ *
+ * `rides` is the one thing here with names in it: who drives whom and who shares an Uber or
+ * Lyft (rides.ts), for the plan the group sees. It is asked for once the place is chosen,
+ * because who rides with whom depends on where the group is going; `null` is a place that is
+ * not on the map. It names only people who answered their assistant's question about rides,
+ * which tells them they will be named, and returns nothing when nobody did. Where anyone starts
+ * from stays in here: what comes out is names in cars.
  */
 export async function loadOptimizerInput(
   eventId: string,
   /** Leave out people who are not done: a plan whose time is up is decided from the rest. */
   readyOnly = false,
-): Promise<{ input: OptimizerInput; members: number; ready: number }> {
+): Promise<{
+  input: OptimizerInput;
+  members: number;
+  ready: number;
+  rides: (place: Destination["place"] | null) => Rides | undefined;
+}> {
   const client = await db();
   const event = await client.execute({
     sql: "SELECT location, event_date FROM events WHERE id = ?",
@@ -29,7 +42,7 @@ export async function loadOptimizerInput(
   });
   if (event.rows.length === 0) throw new Error("No such plan");
   const { rows } = await client.execute({
-    sql: `SELECT user_id, constraints_enc, ${STATUS_COLUMNS} FROM members WHERE event_id = ?`,
+    sql: `SELECT m.user_id, m.constraints_enc, u.display_name, ${prefixed("m", STATUS_COLUMNS)} FROM members m JOIN users u ON u.id = m.user_id WHERE m.event_id = ?`,
     args: [eventId],
   });
   if (rows.length === 0) throw new Error("The plan has no members");
@@ -43,7 +56,14 @@ export async function loadOptimizerInput(
   const members = ordered.map(({ row, userId, status }) => {
     const state = parse(decryptJson(String(row.constraints_enc), scope.constraints(eventId, userId)));
     const finishedAt = status.ready && status.readyAt !== null ? status.readyAt : null;
-    return { prefs: state.prefs, startPoint: state.startPoint, finishedAt };
+    return {
+      prefs: state.prefs,
+      startPoint: state.startPoint,
+      finishedAt,
+      travelMode: state.travelMode,
+      // Each member's name opens with that member's own key.
+      name: decryptOrPlain(String(row.display_name), scope.displayName(userId)),
+    };
   });
   // Each value opens only with this plan's key for that field (crypto.ts).
   const { location: loc, event_date: day } = event.rows[0];
@@ -56,5 +76,11 @@ export async function loadOptimizerInput(
     members,
     center,
   });
-  return { input, members: everyone.length, ready: everyone.filter((m) => m.status.ready).length };
+  const people = ridePeople(members);
+  const rides = (place: Destination["place"] | null) => {
+    const planned = planRides(people, place ? { place, center } : undefined);
+    const named = relabel(planned, (id) => members[people.findIndex((p) => p.id === id)]?.name);
+    return hasRides(named) ? named : undefined;
+  };
+  return { input, members: everyone.length, ready: everyone.filter((m) => m.status.ready).length, rides };
 }

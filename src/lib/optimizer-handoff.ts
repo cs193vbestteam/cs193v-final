@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { LEGACY_CUISINE_TYPE } from "./cuisine-table";
-import { centroid, travelMinutes, type LatLng } from "./geo";
+import { centroid, travelMinutes, type LatLng, type TravelMode } from "./geo";
 import { canAttend } from "./optimizer";
 import {
   CandidateRestaurantSchema,
@@ -11,6 +11,7 @@ import {
   type PersonPreferences,
 } from "./optimizer-input";
 import type { Place } from "./restaurants";
+import { effectiveModes, planRides, type RidePerson } from "./rides";
 
 /**
  * The handoff between the private chats and the optimizer (#107).
@@ -144,17 +145,35 @@ export function personTravelMin(
   startPoint: LatLng | null,
   place: Pick<Place, "location" | "travelMin">,
   center: LatLng | null,
+  /** How they really travel when that is not what they said: a seat in someone's car (rides.ts). */
+  mode: TravelMode | null = prefs.travel?.mode ?? null,
 ): number {
   const from = startPoint ?? center;
   if (!place.location || !from) return place.travelMin;
-  return travelMinutes(from, place.location, prefs.travel?.mode);
+  return travelMinutes(from, place.location, mode ?? undefined);
 }
 
 /**
  * One member as storage holds them: what they said, where they start from if they said, and
  * when they finished (any number that grows with time; null or absent when unknown).
  */
-export type HandoffMember = { prefs: PersonPreferences; startPoint: LatLng | null; finishedAt?: number | null };
+export type HandoffMember = {
+  prefs: PersonPreferences;
+  startPoint: LatLng | null;
+  finishedAt?: number | null;
+  /** How they said they travel, when they gave no travel limit to carry it (member-state.ts). */
+  travelMode?: TravelMode | null;
+};
+
+/** The members as rides.ts reads them: `p1`, `p2`, … in the order given, like the optimizer's people. */
+export function ridePeople(members: readonly HandoffMember[]): RidePerson[] {
+  return members.map((m, i) => ({
+    id: `p${i + 1}`,
+    mode: m.prefs.travel?.mode ?? m.travelMode ?? null,
+    ride: m.prefs.ride,
+    start: m.startPoint,
+  }));
+}
 
 /** Where the made-up seed restaurants are measured from: the middle of the Stanford campus. */
 export const SEED_ANCHOR = { label: "Stanford campus", lat: 37.4275, lng: -122.1697 };
@@ -203,6 +222,10 @@ export function toCandidate(r: Place, travelMin: Record<string, number>): Candid
  * Travel: a person who gave a start point is measured from there to each place; anyone else,
  * and every place without coordinates, uses the pool's own figure, which is from the plan's
  * location. The start point is used here and goes no further.
+ *
+ * Rides: someone with a seat in another person's car is measured as a drive from their own
+ * start, whatever way they said they would otherwise come (rides.ts). Who rides with whom does
+ * not depend on the place, so it is worked out once, here, and only the minutes go on.
  */
 export function assembleOptimizerInput(parts: {
   date: string;
@@ -222,10 +245,12 @@ export function assembleOptimizerInput(parts: {
     prefs: m.prefs,
     ...(known(m.finishedAt) ? { finished: times.indexOf(m.finishedAt) + 1 } : {}),
   }));
+  const riders = ridePeople(parts.members);
+  const modes = effectiveModes(riders, planRides(riders));
   const candidates = parts.restaurants.map((r) => {
     const travel: Record<string, number> = {};
     parts.members.forEach((m, i) => {
-      travel[people[i].id] = personTravelMin(m.prefs, m.startPoint, r, parts.center ?? null);
+      travel[people[i].id] = personTravelMin(m.prefs, m.startPoint, r, parts.center ?? null, modes[i]);
     });
     return toCandidate(r, travel);
   });
