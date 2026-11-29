@@ -114,8 +114,9 @@ describe("the driver's own window on the plan", () => {
   };
   const card = (extra: object = {}) =>
     renderToStaticMarkup(createElement(ResultCard, { result, date: "2026-12-05", ...extra }));
-  /** The Route window as it is in the page: closed until its button is pressed, with its contents in the markup. */
-  const windowOf = (html: string) => /<dialog[^>]*aria-label="Route".*?<\/dialog>/s.exec(html)?.[0] ?? "";
+  /** The map window as it is in the page: closed until its button is pressed, with its contents in the markup. */
+  const windowOf = (html: string) =>
+    /<dialog[^>]*aria-label="(Your driving route|Open in Maps)".*?<\/dialog>/s.exec(html)?.[0] ?? "";
   const text = (html: string) =>
     html
       .replace(/<span class="sr-only">[^<]*<\/span>/g, "")
@@ -134,10 +135,13 @@ describe("the driver's own window on the plan", () => {
     },
   } as StoredResult;
 
-  it("is the Route button beside the plan, the same button everyone has", () => {
+  it("is the map button beside the plan, which for a driver says it is their route", () => {
     const html = card({ route });
     const beside = html.slice(html.indexOf('class="plan-hero-actions"'), html.indexOf('class="plan-hero-how"'));
-    expect(/<button[^>]*data-testid="plan-route"[^>]*>Route<\/button>/.test(beside)).toBe(true);
+    expect(/<button[^>]*data-testid="plan-map"[^>]*>Your driving route<\/button>/.test(beside)).toBe(true);
+    // Everyone else has the same button, for the place alone.
+    const others = renderToStaticMarkup(createElement(ResultCard, { result: withAddress }));
+    expect(/<button[^>]*data-testid="plan-map"[^>]*>Open in Maps<\/button>/.test(others)).toBe(true);
     // The list of who rides with whom is text only.
     const rides = html.slice(html.indexOf('data-testid="rides"'), html.indexOf('class="plan-hero-actions"'));
     expect(rides).toContain("Dana drives Fay and Eli, picking up Fay first.");
@@ -146,7 +150,7 @@ describe("the driver's own window on the plan", () => {
 
   it("opens, for the driver, their drive stop by stop, ending at the place and its time", () => {
     const shown = text(windowOf(card({ route })));
-    expect(shown).toContain("Route|Close|");
+    expect(shown).toContain("Your driving route|Close|");
     expect(shown).toContain("Pick up Fay|Pick up Eli|Gott's Palo Alto, 7:00 PM|");
     expect(shown).toContain("Only you see this: it has where your riders start.");
   });
@@ -159,9 +163,10 @@ describe("the driver's own window on the plan", () => {
     expect(text(html)).toContain("Apple Maps|Google Maps|");
   });
 
-  it("gives everyone else directions to the place, with no pickups and nobody's starting point", () => {
+  it("gives everyone else the place in either map app, with no pickups and nobody's starting point", () => {
     const html = windowOf(renderToStaticMarkup(createElement(ResultCard, { result: withAddress })));
-    expect(text(html)).toContain("Directions to Gott's Palo Alto.|");
+    expect(text(html)).toContain("Gott's Palo Alto on the map.|");
+    expect(text(html)).toContain("Apple Maps|Google Maps|");
     expect(html).not.toContain('data-testid="your-drive"');
     const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/&amp;/g, "&"));
     expect(links).toHaveLength(2);
@@ -172,17 +177,14 @@ describe("the driver's own window on the plan", () => {
     );
     expect(apple.searchParams.has("source")).toBe(false);
     expect(apple.searchParams.has("waypoint")).toBe(false);
-    const google = new URL(links[1]).searchParams;
-    expect(google.has("origin")).toBe(false);
-    expect(google.has("waypoints")).toBe(false);
-    // "gotts" is not shaped like one of Google's ids, so it is not passed off as one.
-    expect(google.has("destination_place_id")).toBe(false);
+    // Google's own page for the place, where its hours, photos and "Reserve a table" are.
+    expect(links[1]).toBe("https://maps.google.com/?cid=1");
   });
 
-  it("has no Route button where there is nowhere on the map to go, or on a plan that is out of date", () => {
+  it("has no map button where there is nowhere on the map to go, or on a plan that is out of date", () => {
     // This made-up place has no address and no map link.
-    expect(card()).not.toContain('data-testid="plan-route"');
-    expect(card({ route, stale: "changed" })).not.toContain('data-testid="plan-route"');
+    expect(card()).not.toContain('data-testid="plan-map"');
+    expect(card({ route, stale: "changed" })).not.toContain('data-testid="plan-map"');
     expect(card({ route: null })).not.toContain('data-testid="your-drive"');
   });
 

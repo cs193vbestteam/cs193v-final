@@ -156,7 +156,7 @@ test("two people plan a meal without seeing each other's limits", async ({ brows
   await test.step("the message for the group chat carries the plan and the link, and nobody's limits", async () => {
     await alex.context().grantPermissions(["clipboard-read", "clipboard-write"]);
     await alex.evaluate(() => Reflect.deleteProperty(Navigator.prototype, "share"));
-    await alex.getByRole("button", { name: "Share", exact: true }).click();
+    await alex.getByRole("button", { name: "Share with the group" }).click();
     // The plan opens as a ticket to copy or save as a picture; it names the place and nobody's limits.
     const ticket = alex.getByRole("img", { name: /Fri|Sat|Sun|Mon|Tue|Wed|Thu/ });
     await expect(ticket).toBeVisible();
@@ -208,7 +208,7 @@ test("two people plan a meal without seeing each other's limits", async ({ brows
       // The plan is still there to read, but it no longer says it works for everyone, and it is not offered for sharing.
       await expect(page.getByText("Everyone can come")).toHaveCount(0);
       await expect(page.getByText(/~\$\d+\/person/).first()).toBeVisible();
-      await expect(page.getByRole("button", { name: "Share", exact: true })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Share with the group" })).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Re-run with latest info" })).toBeDisabled();
     }
     await expectNoSecrets(alex, BLAKE);
@@ -220,7 +220,7 @@ test("two people plan a meal without seeing each other's limits", async ({ brows
     await expect(blake.getByText("Everyone can come")).toHaveCount(0);
     await blake.getByRole("button", { name: "Re-run with latest info" }).click();
     await expect(blake.getByText("Best so far")).toHaveCount(0);
-    await expect(blake.getByRole("button", { name: "Share", exact: true })).toBeVisible();
+    await expect(blake.getByRole("button", { name: "Share with the group" })).toBeVisible();
   });
 
   await test.step("someone outside the plan sees only the invitation", async () => {

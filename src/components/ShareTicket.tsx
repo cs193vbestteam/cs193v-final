@@ -161,23 +161,11 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
 }
 
 /**
- * "Share", one of the four buttons beside a settled plan: opens the plan as a ticket, to copy or
- * save as a picture, with the text message (plan and link) beside it for a chat that takes text
- * better, and the plan for the person's own calendar underneath.
+ * "Share with the group", the filled button beside a settled plan: opens the plan as a ticket, to
+ * copy or save as a picture, with the text message (plan and link) beside it for a chat that takes
+ * text better.
  */
-export function ShareTicket({
-  ticket,
-  message,
-  calendar = null,
-}: {
-  ticket: TicketFacts;
-  message: string;
-  /**
-   * The plan for the person's own calendar: a calendar file, which Apple Calendar and Outlook
-   * open, and Google Calendar's own form, filled in. Null for a plan with no date.
-   */
-  calendar?: { fileUrl: string; googleUrl: string | null } | null;
-}) {
+export function ShareTicket({ ticket, message }: { ticket: TicketFacts; message: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
@@ -241,8 +229,8 @@ export function ShareTicket({
 
   return (
     <>
-      <button type="button" className="btn-ghost btn-sm mt-3 w-full" onClick={open}>
-        Share
+      <button type="button" className="btn w-full" onClick={open}>
+        Share with the group
       </button>
       <dialog
         ref={dialog}
@@ -279,24 +267,6 @@ export function ShareTicket({
           <p role="status" className="mt-2 min-h-5 text-center text-xs text-ink-3">
             {note}
           </p>
-          {calendar && (
-            // Plain links, so a phone opens the file straight into its calendar.
-            <div className="mt-1 border-t border-line pt-3" data-testid="share-calendar">
-              <div className="text-sm text-ink-2">Add to your calendar</div>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
-                <a className="btn-ghost btn-sm" href={calendar.fileUrl} download>
-                  Apple Calendar
-                </a>
-                {calendar.googleUrl && (
-                  <a className="btn-ghost btn-sm" href={calendar.googleUrl} target="_blank" rel="noopener noreferrer">
-                    Google Calendar
-                    <span className="sr-only"> (opens in a new tab)</span>
-                  </a>
-                )}
-              </div>
-              <p className="mt-2 text-center text-xs text-ink-3">Outlook and other calendars open the Apple file.</p>
-            </div>
-          )}
           {note.startsWith("Couldn’t copy. Select") && (
             <textarea
               className="input mt-1 text-xs"

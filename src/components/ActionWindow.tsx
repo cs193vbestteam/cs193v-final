@@ -3,10 +3,9 @@
 import { useRef } from "react";
 
 /**
- * One of the buttons beside a settled plan, and the small window it opens: "Reserve", "Route".
- * The plan has four such buttons, one for each thing a person does with it (book a table, get
- * there, share it, see the other places), so the column stays the same length whatever a plan
- * has to offer; what is on offer is inside the window.
+ * One of the buttons beside a settled plan, and the small window it opens: "Add to calendar",
+ * the map. One button each, so the column stays short; the choice (which calendar, which map app)
+ * is inside the window.
  *
  * A native <dialog>, like the plan's other windows: Escape and the backdrop close it, and so
  * does following one of its links, since that was what it was opened for.
