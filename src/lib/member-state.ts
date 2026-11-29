@@ -10,6 +10,7 @@ import {
   type Slot,
 } from "./constraints";
 import { describeTypes } from "./cuisine-table";
+import { RememberedSchema } from "./memory";
 import {
   MEAL_RANGES,
   PersonPreferencesSchema,
@@ -100,6 +101,15 @@ export const MemberStateSchema = z.object({
   startPoint: StartPointSchema.nullable().default(null),
   /** How they said they travel, kept here until there is a travel limit in `prefs` to carry it. */
   travelMode: z.enum(TRAVEL_MODES).nullable().default(null),
+  /**
+   * What was remembered about them from an earlier plan and offered back in the opening message
+   * (recall.ts). `offered`: not answered yet, and none of it is recorded. `confirmed`: they said
+   * yes and it is in `prefs`. `declined`: they said it no longer applies.
+   */
+  recall: z
+    .object({ memory: RememberedSchema, status: z.enum(["offered", "confirmed", "declined"]) })
+    .nullable()
+    .default(null),
 });
 export type MemberState = z.infer<typeof MemberStateSchema>;
 
@@ -120,6 +130,7 @@ export function emptyMemberState(): MemberState {
     },
     startPoint: null,
     travelMode: null,
+    recall: null,
   };
 }
 

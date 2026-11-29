@@ -3,12 +3,18 @@ import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { DeleteAccountForm } from "@/components/DangerActions";
 import { avatarFor } from "@/lib/avatar";
+import { forgetMemoryAction } from "@/app/actions";
+import { getMemory } from "@/lib/memory-store";
+import { describeMemory } from "@/lib/recall";
 import { requireUser } from "@/lib/session";
 
 export const metadata = { title: "Account — Settle" };
 
 export default async function AccountPage() {
   const user = await requireUser("/account");
+  // What is kept about them between plans (memory.ts). A guest has none.
+  const memory = user.guest ? null : await getMemory(user.id);
+  const remembered = memory ? describeMemory(memory) : [];
   return (
     <div className="mx-auto mt-8 max-w-2xl sm:mt-14">
       <p className="eyebrow rise">Account</p>
@@ -40,6 +46,44 @@ export default async function AccountPage() {
           </div>
         </dl>
       </section>
+
+      {!user.guest && (
+        <section data-arrive className="card mt-5" aria-labelledby="remembered-heading">
+          <h2 id="remembered-heading" className="font-serif text-xl">
+            Remembered for next time
+          </h2>
+          <p className="mt-2 text-sm text-ink-2">
+            Kept from your last finished chat, so you do not retype it. Your assistant asks whether it is still right
+            before using any of it. Only you see this.
+          </p>
+          {remembered.length === 0 ? (
+            <p className="mt-3 text-sm text-ink-3">
+              Nothing yet. It is saved when you press &ldquo;I&apos;m done&rdquo;.
+            </p>
+          ) : (
+            <>
+              <dl className="mt-3 divide-y divide-line text-sm">
+                {remembered.map((m) => (
+                  <div key={m.item} className="flex items-baseline justify-between gap-4 py-2.5">
+                    <dt className="shrink-0 text-ink-3">{m.label}</dt>
+                    <dd className="flex min-w-0 items-baseline gap-3 text-ink">
+                      <span className="min-w-0 break-words text-right">{m.text}</span>
+                      <form action={forgetMemoryAction.bind(null, m.item)}>
+                        <button className="link text-ink-2" aria-label={`Forget ${m.label.toLowerCase()}`}>
+                          Forget
+                        </button>
+                      </form>
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+              <form action={forgetMemoryAction.bind(null, "all")} className="mt-4">
+                <button className="btn-ghost btn-sm">Forget all of it</button>
+              </form>
+            </>
+          )}
+        </section>
+      )}
 
       {user.guest && (
         <section data-arrive className="card mt-5">

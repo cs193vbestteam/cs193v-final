@@ -25,6 +25,9 @@ CREATE TABLE IF NOT EXISTS users (
 
 -- A guest joined with a plan code and has no email or password (auth.ts). 0 for an account.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_guest INTEGER NOT NULL DEFAULT 0;
+-- What is remembered about the person between plans (memory.ts): AES-GCM encrypted, their own key.
+-- NULL until they finish a chat. It goes with the row when the account is deleted.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS memory_enc TEXT;
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash TEXT PRIMARY KEY,          -- sha256 of the cookie token; raw token never stored
