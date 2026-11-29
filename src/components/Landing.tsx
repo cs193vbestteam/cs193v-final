@@ -174,12 +174,8 @@ export function Landing() {
           className="pointer-events-none absolute -right-40 -top-40 -z-10 h-[38rem] w-[38rem] rounded-full opacity-80 blur-3xl"
           style={{ background: "radial-gradient(closest-side, var(--color-paper-2), transparent 70%)" }}
         />
-        <div className="rise flex items-baseline justify-between gap-6" style={d(0)}>
-          <p className="eyebrow">Group decisions · private constraints</p>
-          <p className="eyebrow hidden sm:block">First edition · dinner</p>
-        </div>
         {/* Two lines: what is wrong, then what to do about it. The first is sized to stay on one line. */}
-        <div className="hero-title-box mt-5">
+        <div className="hero-title-box">
           <h1 className="display hero-title blur-words">
             <span className="hero-line">
               <span style={w(0)}>Your</span> <span style={w(1)}>group</span> <span style={w(2)}>chat</span>{" "}
