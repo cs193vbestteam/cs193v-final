@@ -231,7 +231,9 @@ export function PrivateChat({
     <section
       ref={chat}
       onPointerMove={lean}
-      className="chat card flex h-[calc(100dvh-5.75rem)] max-h-[64rem] min-h-[24rem] scroll-mt-[5.25rem] flex-col !p-0 lg:absolute lg:inset-0 lg:h-auto lg:max-h-none"
+      // Once the person is done the chat steps back: on a narrow screen it no longer fills the
+      // window, so the group and the plan under it are in reach.
+      className={`chat card flex ${ready ? "h-[min(30rem,calc(100dvh-5.75rem))]" : "h-[calc(100dvh-5.75rem)]"} max-h-[64rem] min-h-[24rem] scroll-mt-[5.25rem] flex-col !p-0 lg:absolute lg:inset-0 lg:h-auto lg:max-h-none`}
     >
       <header className="flex items-center justify-between gap-3 border-b border-line px-5 py-3.5">
         <h2 className="font-serif text-xl">Your private assistant</h2>

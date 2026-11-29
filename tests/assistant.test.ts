@@ -12,6 +12,7 @@ import {
   type AssistantOutput,
   startNote,
   whichNumber,
+  withoutAnsweredDiet,
 } from "@/lib/assistant";
 import { RUBRIC, TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { FAR_SCORE, NEAR_SCORE, compactScores, matchCuisine } from "@/lib/cuisine-table";
@@ -25,6 +26,7 @@ import {
   missingRequired,
   quickPlacesStatus,
   type MemberState,
+  answerProgress,
 } from "@/lib/member-state";
 import {
   LIMITS,
@@ -1389,6 +1391,75 @@ describe("a reply in which the model asks nothing", () => {
     stubModel(() => ({ reply: 'All set. Press "I\'m done" when you are.', asks: "none", update: {} }));
     const turn = await say("ok", state({}, { answered: [...done.answered] }));
     expect(turn.reply).toBe('All set. Press "I\'m done" when you are.');
+  });
+});
+
+describe("a reply that asks about diet once diet is answered", () => {
+  const say = (text: string, from: MemberState) => assistantTurn([{ role: "user", content: text }], from, RESTAURANTS);
+  const dietDone = (s: MemberState) => answerProgress(s).find((step) => step.topic === "diet")!.done;
+
+  it("loses the question when the same message answered it, and asks about something still open", async () => {
+    stubModel(() => ({
+      reply: "Got it. Is there anything you can't eat, like an allergy?",
+      asks: "diet",
+      update: {
+        time: { only: [{ meal: "dinner", from: "19:00" }] },
+        budget: { ideal: 30 },
+        dietary: ["vegetarian"],
+        saidWhatTheyCannotEat: true,
+      },
+    }));
+    const turn = await say("dinner after 7, around $30, vegetarian", emptyMemberState());
+    expect(dietDone(turn.state)).toBe(true);
+    expect(turn.reply).not.toMatch(/can't eat|allerg|dietary/i);
+    expect(turn.reply).toMatch(/\?/);
+    expect(turn.state.chat.lastAsked).not.toBe("diet");
+  });
+
+  it("loses it on a later turn too", async () => {
+    stubModel(() => ({
+      reply: "Got it, 15 minutes. Any dietary restrictions I should know about?",
+      asks: "diet",
+      update: { travel: { maxMin: 15 } },
+    }));
+    const turn = await say("15 minutes", state({}, { answered: ["time", "diet"], asked: ["time", "diet"] }));
+    expect(turn.reply).toMatch(/^Got it, 15 minutes\./);
+    expect(turn.reply).not.toMatch(/dietary/i);
+  });
+
+  it('loses it after "Nothing I can\'t eat"', async () => {
+    stubModel(() => ({
+      reply: "Great, no restrictions. Any allergies or dietary restrictions I should know about?",
+      asks: "diet",
+      update: { nothingTheyCannotEat: true },
+    }));
+    const turn = await say(
+      "Nothing I can't eat",
+      state({}, { answered: ["time"], asked: ["time", "diet"], lastAsked: "diet" }),
+    );
+    expect(dietDone(turn.state)).toBe(true);
+    expect(turn.reply).not.toMatch(/allerg|dietary/i);
+  });
+
+  it("keeps a question that also asks about something still open, and any question while diet is open", () => {
+    const both = "Any budget in mind, and anything you can't eat?";
+    expect(withoutAnsweredDiet(`Got it. ${both}`, ["time", "diet"])).toBe(`Got it. ${both}`);
+    const diet = "Got it. Is there anything you can't eat?";
+    expect(withoutAnsweredDiet(diet, ["time"])).toBe(diet);
+    expect(withoutAnsweredDiet("Anything you'd rather avoid tonight?", ["time", "diet"])).toBe(
+      "Anything you'd rather avoid tonight?",
+    );
+  });
+
+  it("diet stays open when what they said about it could not be recorded", async () => {
+    stubModel(() => ({
+      reply: "Got it.",
+      asks: "none",
+      update: { dietary: ["pescatarian"], saidWhatTheyCannotEat: true },
+    }));
+    const turn = await say("I'm pescatarian", state({}, { answered: ["time"], asked: ["time", "diet"] }));
+    expect(turn.reply).toContain("couldn't record what you said about diet");
+    expect(dietDone(turn.state)).toBe(false);
   });
 });
 

@@ -507,13 +507,35 @@ function followUp(open: readonly Variable[]): string {
   return `What about ${words.slice(0, -1).join(", ")} or ${words.at(-1)}?`;
 }
 
+/** A question about what the person cannot eat. Narrower than TOPIC_WORDS.diet: "anything you'd rather avoid?" can be about food. */
+const ASKS_DIET = /\b(can(?:'|’)?t eat|cannot eat|allerg\w*|dietary|food restrictions?)\b|忌口|过敏|不能吃/i;
+
+/**
+ * The reply without a question about diet, once diet is answered. The model writes its reply
+ * from the record as it was before this message, which still said diet was needed, so
+ * "dinner after 7, vegetarian" could be met with "Got it. Is there anything you can't eat?"
+ * while the page ticked diet off. A question that also asks about something still open is kept.
+ */
+export function withoutAnsweredDiet(reply: string, answered: readonly Variable[]): string {
+  if (!answered.includes("diet")) return reply;
+  const open = VARIABLES.filter((v) => v !== "diet" && !answered.includes(v));
+  const sentences = reply.split(SENTENCE_BREAK).filter((sentence) => sentence.trim());
+  const kept = sentences.filter((sentence) => {
+    const text = sentence.trim();
+    return !(QUESTION_END.test(text) && ASKS_DIET.test(text) && !open.some((v) => TOPIC_WORDS[v].test(text)));
+  });
+  return kept.length === sentences.length ? reply : kept.join(" ").trim() || "Got it.";
+}
+
 /** Count the reply, remember what it asked, and stop the questions once the cap is reached. */
 function finishTurn(
   before: MemberState,
   after: MemberState,
-  reply: string,
+  written: string,
   asks: Variable | null,
 ): { state: MemberState; reply: string } {
+  // What is answered is not asked again; with no question left, the next open one is asked below.
+  const reply = withoutAnsweredDiet(written, after.chat.answered);
   const capped = before.chat.turns >= MAX_ASSISTANT_TURNS;
   const allowed = allowedToAsk(before).filter((v) => !after.chat.answered.includes(v));
   // A question about something not on the list was not sanctioned: it is not recorded as asked.
@@ -845,7 +867,10 @@ export function applyAssistantOutput(
   const keptDiets = (output.forget ?? []).includes("dietary") ? [] : (prefs.dietary ?? []);
   if (diets.length && put("dietary", uniq([...keptDiets, ...diets]))) answered.add("diet");
   // "No pork", said in passing before the question was ever asked, still answers it.
-  if (blocks.nothingTheyCannotEat || blocks.saidWhatTheyCannotEat) answered.add("diet");
+  // Not when what they said could not be recorded: the reply asks them to say it another way,
+  // and the question stays open until they have.
+  if ((blocks.nothingTheyCannotEat || blocks.saidWhatTheyCannotEat) && !dropped.includes("dietary"))
+    answered.add("diet");
 
   if (words.liked.length || words.excluded.length || words.suggested.length || words.avoided.length) {
     // Food the model suggested for a wish counts as a near match, never as what was asked for.

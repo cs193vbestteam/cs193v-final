@@ -114,6 +114,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
     result?.proposal && result.status !== "no_deal"
       ? (result.places?.[result.proposal.restaurantId] ?? getRestaurant(result.proposal.restaurantId))
       : undefined;
+  const chosenAddress = chosen && "address" in chosen ? chosen.address : undefined;
   // A result is only as good as the answers it was made from. Once someone is not done again
   // (they changed something, or joined afterwards) it is shown as out of date until it is re-run (#140).
   // That lasts until the re-run itself: being done again does not make the old plan current.
@@ -128,8 +129,8 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
       ? resultMessage({
           title: event.title,
           place: chosen.name,
+          ...(chosenAddress ? { address: chosenAddress } : {}),
           when: formatWhen(event.date, result.proposal.slot),
-          options: result.options?.length ?? 1,
           url: planUrl,
         })
       : null;
@@ -199,6 +200,8 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
         ticket={{
           title: event.title,
           place: chosen.name,
+          ...(chosenAddress ? { address: chosenAddress } : {}),
+          url: planUrl,
           date: event.date ? formatPlanDate(event.date) : "",
           time: clockLabel(result.proposal.slot),
           cost: `~$${chosen.pricePerPerson}/person`,
@@ -290,7 +293,31 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
         </div>
       )}
 
-      <div className="mt-6 grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem]">
+      {/* On a narrow screen the chat fills the window and the group is under it. Who is done, and the
+          step that is this person's to take, are said above the chat so neither is out of sight. */}
+      <div
+        className="rise mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 lg:hidden"
+        data-testid="group-strip"
+      >
+        <a href="#group" className="flex min-h-6 items-center gap-2.5 text-sm text-ink-2">
+          <span className="flex -space-x-1.5">
+            {members.map((m) => (
+              <Avatar key={m.userId} name={avatars.get(m.userId) ?? avatarFor(m.userId)} size={24} ready={m.ready} />
+            ))}
+          </span>
+          <span>
+            {readyCount} of {members.length} done
+          </span>
+        </a>
+        {/* A settled plan is already the first thing on the page; only a step still to take is offered here. */}
+        {!settled && next?.href && next.link && (
+          <a href={next.href} className="btn btn-sm">
+            {next.link}
+          </a>
+        )}
+      </div>
+
+      <div className="mt-3 grid gap-5 lg:mt-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
         {/* Beside the group and the plan, the chat is exactly as tall as the two of them together. */}
         <div
           className="rise lg:relative lg:min-h-[max(34rem,min(46rem,calc(100dvh-16rem)))]"
