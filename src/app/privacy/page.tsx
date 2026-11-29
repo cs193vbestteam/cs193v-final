@@ -67,10 +67,18 @@ export default function PrivacyPage() {
               "With three or more people, how many can come. Never who cannot, and never why.",
               "With two people, no count at all, because it would be the other person's answer.",
               "Everyone's name, and whether they are done talking to their assistant.",
+              "Rides, by name, for the people who answered about them: who drives whom, who shares an Uber or Lyft, how many seats a driver has free, and who wanted a ride and has no seat.",
             ]}
           />
           <p>
             They never see your chat, your budget, when you are free, what you will not eat, or how far you will go.
+          </p>
+          <p>
+            Rides are the one thing you tell your assistant that your group sees with your name on it. Your assistant
+            says so when it asks how you are getting there. If you do not answer, the plan says nothing about how you
+            travel. If you do, it shows your name with what you said: driving, riding with someone, or taking an Uber or
+            Lyft. If you offered or asked for a ride and change your mind, tell your assistant and it is taken out the
+            next time the plan is worked out.
           </p>
         </Section>
 
@@ -82,7 +90,7 @@ export default function PrivacyPage() {
           <List
             items={[
               "Up to 20 of the most recent messages in your chat.",
-              "The preferences already noted for you: budget, when you are free, diet, allergy notes, and restaurants you named.",
+              "The preferences already noted for you: budget, when you are free, diet, allergy notes, restaurants you named, how you are getting there, and what you said about rides.",
               "Our instructions to the assistant.",
             ]}
           />
@@ -123,6 +131,12 @@ export default function PrivacyPage() {
           <p>
             If you tell your assistant where you are coming from, that text is sent to Google Places to find it on the
             map. None of this is sent to an AI.
+          </p>
+          <p>
+            Where you start is used to work out your trip and, if you answered about rides, to decide who rides with
+            whom. It is never shown to your group. But people are put in the car that passes nearest to them, so who you
+            ride with can suggest roughly where you are coming from. A wide area, such as &quot;Stanford campus&quot;,
+            is enough for this; you do not need to give an address.
           </p>
         </Section>
 
