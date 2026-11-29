@@ -14,7 +14,7 @@ export const MIN_TRAVEL_MIN = 3;
  * How someone gets there. "A ten minute walk" and "a ten minute drive" are a kilometre and
  * several apart, so a travel limit means little without it.
  */
-export const TRAVEL_MODES = ["walk", "bike", "drive", "transit"] as const;
+export const TRAVEL_MODES = ["walk", "bike", "drive", "transit", "rideshare"] as const;
 export type TravelMode = (typeof TRAVEL_MODES)[number];
 
 /**
@@ -29,6 +29,8 @@ export const TRAVEL_SPEED: Record<TravelMode, { kmPerHour: number; overheadMin: 
   bike: { kmPerHour: 11, overheadMin: 2 },
   drive: { kmPerHour: 25, overheadMin: 0 },
   transit: { kmPerHour: 14, overheadMin: 6 },
+  // An Uber or Lyft: a car, and a few minutes for it to arrive.
+  rideshare: { kmPerHour: 25, overheadMin: 5 },
 };
 /** What is assumed when someone gives minutes and no way of travelling. The estimate every plan used before modes. */
 export const DEFAULT_TRAVEL_MODE: TravelMode = "drive";

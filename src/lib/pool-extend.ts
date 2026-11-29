@@ -17,6 +17,15 @@ import type { Place } from "./restaurants";
  * that somebody in a group meeting near that location keeps that diet, and nothing more.
  */
 
+/** How far from the plan's location places are searched for: a walk, a bike ride or a short drive. */
+export const SEARCH_RADIUS_M = 5000;
+/**
+ * How far when everyone coming is in a car, their own, a seat in someone else's or an Uber
+ * (rides.ts): about a 35 minute drive across town. People's own travel limits still count;
+ * this only stops the search from ending where a walker could reach.
+ */
+export const WIDE_RADIUS_M = 15_000;
+
 /** Searches a plan may make after the first one, over its whole life. */
 export const MAX_EXTRA_CALLS = 7;
 /** The most places one plan's pool keeps. */
@@ -95,9 +104,14 @@ export function wantedTypes(people: readonly PersonPreferences[]): string[] {
  * types than calls left, the last call asks for all the remaining types together, so nothing
  * anybody asked for is left out entirely.
  */
-export function searchPlan(wanted: readonly string[], meta: PoolMeta): string[][] {
+export function searchPlan(
+  wanted: readonly string[],
+  meta: PoolMeta,
+  /** How a type is remembered in `meta.searched`: a search further out is a different search. */
+  mark: (type: string) => string = (t) => t,
+): string[][] {
   const left = Math.max(0, MAX_EXTRA_CALLS - meta.calls);
-  const todo = wanted.filter((t) => !meta.searched.includes(t));
+  const todo = wanted.filter((t) => !meta.searched.includes(mark(t)));
   if (left === 0 || todo.length === 0) return [];
   if (todo.length <= left) return todo.map((t) => [t]);
   return [...todo.slice(0, left - 1).map((t) => [t]), todo.slice(left - 1)];
@@ -171,6 +185,9 @@ export type Extended = { places: Place[]; meta: PoolMeta; added: number; calls: 
  * their position, so ids chosen earlier stay valid. A new place must be able to take a start
  * time on the plan's date, like every other candidate. A failed search costs its results and
  * its call, and its types stay unsearched so a later run can try again.
+ *
+ * `radiusM` above the usual one is a wider search (everyone has a ride): its types are
+ * remembered apart, so a type already searched nearby is searched again further out, once.
  */
 export async function extendPool(
   places: readonly Place[],
@@ -179,18 +196,20 @@ export async function extendPool(
   date: string,
   key: string,
   fetcher: typeof fetch = fetch,
+  radiusM: number = SEARCH_RADIUS_M,
 ): Promise<Extended> {
-  const plan = searchPlan(wanted, meta);
+  const mark = (type: string) => (radiusM > SEARCH_RADIUS_M ? `${type}@${radiusM}m` : type);
+  const plan = searchPlan(wanted, meta, mark);
   if (plan.length === 0) return { places: [...places], meta, added: 0, calls: 0, failedCalls: 0 };
   const settled = await Promise.allSettled(
-    plan.map((types) => nearbyRestaurants(meta.center, key, 5000, fetcher, types)),
+    plan.map((types) => nearbyRestaurants(meta.center, key, radiusM, fetcher, types)),
   );
   const found: Place[][] = [];
   const searched = [...meta.searched];
   let failedCalls = 0;
   settled.forEach((s, i) => {
     if (s.status === "rejected") return void failedCalls++;
-    searched.push(...plan[i]);
+    searched.push(...plan[i].map(mark));
     found.push(
       toPlaces(s.value, meta.center)
         .map((p) => openOn(p, date))

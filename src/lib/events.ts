@@ -16,6 +16,7 @@ import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { myMatches, myTrip } from "./my-matches";
+import type { Rides } from "./rides";
 import { optimize } from "./optimizer";
 import type { StartTime } from "./optimizer-input";
 import { checkResult, type OptimizerResult } from "./optimizer-handoff";
@@ -101,6 +102,13 @@ export type StoredResult = Omit<NegotiationResult, "status"> & {
    * left out there. Absent on results stored before shortlists.
    */
   options?: { proposal: Proposal; everyoneIn?: boolean }[];
+  /**
+   * Who drives whom and who shares an Uber or Lyft, by name (rides.ts). The one part of a result
+   * that says something a person told their assistant: only people who answered the question
+   * about rides are in it, and that question tells them they will be named. Shown at any group
+   * size for the same reason. Absent when nobody answered.
+   */
+  rides?: Rides<string>;
 };
 
 /** How many options a negotiation tries to end with. */
@@ -152,6 +160,8 @@ export function forGroupSize(result: StoredResult): StoredResult {
     ...(result.optionsScored !== undefined ? { optionsScored: result.optionsScored } : {}),
     // "Nothing is open" is about the places. "Nobody can come" would be about the other person.
     ...(result.noPlan === "no_candidates" ? { noPlan: result.noPlan } : {}),
+    // Named by the people themselves (see `rides`), and only with a plan to ride to.
+    ...(kept && result.rides ? { rides: result.rides } : {}),
   };
 }
 
@@ -735,7 +745,7 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
   }
   // Everyone is done, so what the group wants is known: fetch the places for it before deciding (#101).
   const grew = await refreshPool(eventId);
-  const { input } = grew ? await loadOptimizerInput(eventId, readyOnly) : first;
+  const { input, rides: ridesFor } = grew ? await loadOptimizerInput(eventId, readyOnly) : first;
 
   const picked = optimize(input);
   const problems = checkResult(input, picked);
@@ -745,6 +755,10 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
   const proposals = choices.map((c) => ({ proposal: { restaurantId: c.restaurantId, slot: c.startTime } }));
   const cannotCome = choices[0]?.cannotCome;
   const { places } = await poolForEvent(eventId);
+  // Who rides with whom is worked out for the place that was chosen (rides.ts). With no plan
+  // there is nowhere to ride to.
+  const chosenPlace = places.find((p) => p.id === picked.restaurantId);
+  const rides = picked.restaurantId === null ? undefined : ridesFor(chosenPlace?.location ?? null);
   // Small groups store less: what the page must not show is never written (forGroupSize).
   const result = forGroupSize({
     status: cannotCome === undefined ? "no_deal" : cannotCome === 0 ? "agreed" : "partial",
@@ -773,6 +787,7 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
     ),
     ...(cannotCome !== undefined ? { cannotCome } : {}),
     ...(picked.restaurantId === null ? { noPlan: picked.reason } : {}),
+    ...(rides ? { rides } : {}),
   });
   const client = await db();
   await client.execute({

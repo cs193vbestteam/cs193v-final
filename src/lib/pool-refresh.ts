@@ -5,8 +5,10 @@ import { db } from "./db";
 import type { MemberState } from "./member-state";
 import type { NamedRestaurant } from "./optimizer-input";
 import { todayPacific } from "./plan-date";
-import { addNamedPlaces, extendPool, parsePoolMeta, wantedTypes } from "./pool-extend";
+import { ridePeople } from "./optimizer-handoff";
+import { SEARCH_RADIUS_M, WIDE_RADIUS_M, addNamedPlaces, extendPool, parsePoolMeta, wantedTypes } from "./pool-extend";
 import type { Place } from "./restaurants";
+import { everyoneRides } from "./rides";
 import { parseScenarioId, scenarioFor } from "./scenario";
 
 /**
@@ -49,7 +51,23 @@ export async function refreshPool(
 
     const date = row.event_date ? decryptOrPlain(String(row.event_date), scope.plan(eventId, "date")) : todayPacific();
     const wanted = wantedTypes(states.map((s) => s.state.prefs));
-    const byKind = await extendPool(places, meta, wanted, date, key, fetcher);
+    // When everyone is in a car of some kind the group can go further (rides.ts): the same
+    // searches reach out wider, and one more looks for restaurants in general out there, because
+    // the plan's first search stopped where someone on foot could get to.
+    const wide = everyoneRides(
+      ridePeople(
+        states.map((s) => ({ prefs: s.state.prefs, startPoint: s.state.startPoint, travelMode: s.state.travelMode })),
+      ),
+    );
+    const byKind = await extendPool(
+      places,
+      meta,
+      wide ? ["restaurant", ...wanted] : wanted,
+      date,
+      key,
+      fetcher,
+      wide ? WIDE_RADIUS_M : SEARCH_RADIUS_M,
+    );
     // Then the restaurants people asked for by name that are still not in the pool.
     const named = states.flatMap((s) =>
       (s.state.prefs.wantedRestaurants ?? []).filter((r) => r.id === null).map((r) => r.name),

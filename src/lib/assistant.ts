@@ -31,6 +31,9 @@ import {
   missingRequired,
   preferencesChanged,
   quickPlacesStatus,
+  rideJustAsked,
+  rideStatus,
+  travelModeOf,
   timesIn,
   toRanges,
   type MemberState,
@@ -59,6 +62,7 @@ import {
   type Feature,
 } from "./optimizer-input";
 import type { Restaurant } from "./restaurants";
+import { MAX_SEATS } from "./rides";
 import { cleanPlaceName } from "./places";
 import { centroid, TRAVEL_MODES, travelMinutes } from "./geo";
 import { canLocate, resolveStart, startNotFound, startNotFoundKeeping } from "./start-point";
@@ -152,6 +156,8 @@ const BLOCKS = {
   }),
   priority: z.array(z.enum(PRIORITY_DIMS)),
   quickPlaces: z.enum(QUICK_PLACES),
+  // Carpooling (rides.ts). A number of seats out of range is dropped with the block, like any bad block.
+  ride: z.object({ seats: z.number().int().min(0).max(MAX_SEATS).optional(), accepts: z.boolean().optional() }),
   wantedRestaurants: Names,
   excludedRestaurants: Names,
   notes: z.array(
@@ -710,6 +716,19 @@ const NO_LIMIT_ON: Partial<Record<Variable, RegExp>> = {
 const SPEAKS_OF_QUICK_PLACES =
   /\b(?:juice\w*|smoothies?|a[cç]a[ií]|salad|bowls?|counter|grab[- ]and[- ]go|take[- ]?(?:out|away)|sit[- ]?down|(?:proper|real|actual) (?:restaurant|meal|dinner|lunch))\b/i;
 
+/** A message that speaks of driving people somewhere or of getting a ride. */
+const SPEAKS_OF_RIDES =
+  /\b(?:rides?|carpool\w*|seats?|driv\w+|drive|car|lift|pick(?:ing)? (?:\w+ )?up|room for|uber|lyft|taxi)\b/i;
+/** "I can take 2", "room for three more": an offer of seats, read by code as well as by the model. Not "take 20 minutes". */
+const OFFERS_SEATS =
+  /\b(?:take|drive|fit|bring|room for|space for|seats? for|pick(?:ing)? up)\s+(?:up to\s+)?(\d|one|two|three|four|five|six|seven)\b(?!\s*(?:minutes?|mins?\b|hours?|dollars?|bucks|pm\b|am\b|:|\$))/i;
+const SEAT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7 };
+/** Said in so many words that the car is full. */
+const NO_ROOM =
+  /\b(?:no (?:room|space|seats?)|can(?:'|’)?t (?:take|drive|fit|bring)|cannot (?:take|drive)|(?:car|it)(?:'|’)?s full|full car)\b/i;
+/** Said once when someone offers or asks for a ride without having been asked: the question itself says it otherwise. */
+export const RIDE_NAMED = " (The plan will show the group who is driving and who rides with whom, by name.)";
+
 export function applyAssistantOutput(
   state: MemberState,
   output: AssistantOutput,
@@ -720,7 +739,8 @@ export function applyAssistantOutput(
   let blocks: Blocks = {};
   for (const name of Object.keys(BLOCKS) as BlockName[]) {
     const raw = output.update?.[name];
-    if (raw === undefined || raw === null) continue;
+    // An empty string is the model's way of leaving a field out, not something that failed to record.
+    if (raw === undefined || raw === null || raw === "") continue;
     const parsed = BLOCKS[name].safeParse(raw);
     if (parsed.success) (blocks as Record<string, unknown>)[name] = parsed.data;
     else dropped.push(name);
@@ -729,6 +749,15 @@ export function applyAssistantOutput(
   // A number with no unit and no numeric question behind it could be dollars or minutes. It
   // records neither, and never replaces a figure they already gave: the person is asked.
   let unclear = unclearNumber(latestMessage, state.chat.lastAsked);
+  // After the question about rides a bare number is how many people they can take, whatever the
+  // model made of it: not dollars, not minutes, and nothing to ask about.
+  const seatsSaid = rideJustAsked(state) ? /^\W*(\d)\W*$/.exec(latestMessage.trim()) : null;
+  if (seatsSaid && Number(seatsSaid[1]) <= MAX_SEATS) {
+    unclear = null;
+    blocks = { ...blocks, ride: { seats: Number(seatsSaid[1]) } };
+    delete blocks.budget;
+    delete blocks.travel;
+  }
   // After a question about time the number may simply be the hour: if the model read a time
   // from it, that stands, and only a budget or distance made out of it is dropped.
   const readAsTime = state.chat.lastAsked === "time" && blocks.time !== undefined;
@@ -916,6 +945,36 @@ export function applyAssistantOutput(
   // and the question was then never asked.
   if (blocks.quickPlaces && (state.chat.quickPlaces === "asking" || SPEAKS_OF_QUICK_PLACES.test(latestMessage)))
     put("quickPlaces", blocks.quickPlaces);
+  // Rides, with the same care: taken in the message after the question, or one that speaks of
+  // driving people or getting a ride. A driver does not also need a seat.
+  // "I can take two" is read here as well, because it decides who gets a seat: the model has
+  // been seen to answer it and record nothing.
+  const offered = OFFERS_SEATS.exec(latestMessage);
+  if (offered) blocks = { ...blocks, ride: { seats: SEAT_WORDS[offered[1].toLowerCase()] ?? Number(offered[1]) } };
+  // "No room" has to be said, or be the answer to the question. "I have a car" is not an answer
+  // to it: the model made 0 seats of that, and the driver was then never asked.
+  if (blocks.ride?.seats === 0 && !rideJustAsked(state) && !NO_ROOM.test(latestMessage)) {
+    const { accepts } = blocks.ride;
+    blocks = { ...blocks, ride: accepts === undefined ? {} : { accepts } };
+  }
+  let rideNoted = false;
+  if (
+    blocks.ride &&
+    (blocks.ride.seats !== undefined || blocks.ride.accepts !== undefined) &&
+    (rideJustAsked(state) || offered !== null || SPEAKS_OF_RIDES.test(latestMessage))
+  ) {
+    const merged = { ...(prefs.ride ?? {}), ...blocks.ride };
+    const driver = (merged.seats ?? 0) > 0 || (blocks.ride.seats === 0 && blocks.ride.accepts === undefined);
+    const next = driver ? { seats: merged.seats ?? 0 } : { accepts: merged.accepts ?? false };
+    // Anyone who drives others is driving, whatever else was understood.
+    if (driver && (next.seats ?? 0) > 0) travelMode = "drive";
+    // Told once that the plan names them: the first time anything about rides is recorded unasked.
+    rideNoted = put("ride", next) && !rideJustAsked(state) && state.prefs.ride === undefined;
+    if (driver && prefs.travel && prefs.travel.mode !== travelMode && travelMode)
+      put("travel", { ...prefs.travel, mode: travelMode });
+  }
+  // A message that did not answer moves the question on: to its reminder, then to rest.
+  const ride = state.chat.ride === "asking" ? "asked" : state.chat.ride === "reminding" ? "done" : state.chat.ride;
   const quickPlaces =
     state.chat.quickPlaces === "asking"
       ? "asked"
@@ -1019,6 +1078,7 @@ export function applyAssistantOutput(
     else if (what === "dietary" && !diets.length) put("dietary", undefined);
     else if (what === "features" && !blocks.features) put("features", undefined);
     else if (what === "style" && !blocks.style) put("style", undefined);
+    else if (what === "ride" && !blocks.ride) put("ride", undefined);
     else if (isVariable(what) && DROPS[what] && !(DROPS[what]! in blocks)) {
       put(DROPS[what]!, undefined);
       if (what === "travel") travelMode = null;
@@ -1065,6 +1125,8 @@ export function applyAssistantOutput(
     reply += ` (I've noted ${quoted(true)}. If a kind of food comes close to it, name it and I'll look for that too.)`;
   if (quoted(false)) reply += ` (I've noted ${quoted(false)}; it won't rule places out.)`;
   for (const line of uniq(placeNotes)) reply += ` ${line}`;
+  // Offered or asked for without the question that says so: they are told their name goes in the plan.
+  if (rideNoted) reply += RIDE_NAMED;
   // Said once, when something about the place itself is first recorded, as what will be done.
   // Only something they need comes with advice: Google does not answer it for every place, and
   // a place it says nothing about is not ruled out, so the one picked is worth a check.
@@ -1092,7 +1154,7 @@ export function applyAssistantOutput(
       ...(forgetStart && blocks.startText === undefined && blocks.travel?.startText === undefined
         ? { startPoint: null }
         : {}),
-      chat: { ...state.chat, answered: [...answered], quickPlaces },
+      chat: { ...state.chat, answered: [...answered], quickPlaces, ride },
     },
     reply,
     asks: isVariable(output.asks) ? output.asks : null,
@@ -1212,6 +1274,91 @@ function askQuickPlaces(
   return { state: asked, reply: reply + QUICK_PLACES_QUESTION };
 }
 
+/**
+ * The question about rides, asked by code of everyone, once (rides.ts). Which part is asked
+ * depends on what is known of how they travel. Each version says that the plan names people,
+ * because answering it is what puts a name in the plan.
+ */
+const NAMED = " The plan shows the group who drives and who rides with whom.";
+export const RIDE_QUESTIONS = {
+  /** Nothing known about how they travel. */
+  full: ` One more thing: how are you getting there (walking, biking, driving, transit, Uber or Lyft)? If you're driving, how many people could you take; if not, would you take a ride from someone in the group?${NAMED}`,
+  /** The reply already asks how they travel. */
+  either: ` If you're driving, how many people could you take; if not, would you take a ride from someone in the group?${NAMED}`,
+  driver: ` One more thing: since you're driving, could you give others in the group a ride, and how many?${NAMED}`,
+  rider: ` One more thing: would you take a ride if someone in the group is driving?${NAMED}`,
+} as const;
+/**
+ * The same question a second time, for someone whose next message did not answer it. Said once,
+ * and as something they are free to leave: after it the question is not raised again, and they
+ * count as not driving and not wanting a ride.
+ */
+export const RIDE_REMINDERS = {
+  full: ` If you don't mind me asking once more, so nobody is left without a way there: how are you getting there, and could you drive others or would you take a ride? It's fine to skip this.${NAMED}`,
+  driver: ` If you don't mind me asking once more: would you have room to give anyone in the group a ride, and for how many? It's fine to skip this.${NAMED}`,
+  rider: ` If you don't mind me asking once more, so nobody is left without a way there: would you take a ride if someone in the group is driving? It's fine to skip this.${NAMED}`,
+  /** The reply already asks how they travel. */
+  either: ` And if you don't mind me asking once more: could you drive others, or would you take a ride from someone in the group? It's fine to skip this.${NAMED}`,
+} as const;
+/**
+ * Added to the first ask for someone whose start is not known. Rides are matched by where
+ * people start (rides.ts); an area is enough, and it is never shown to the group.
+ */
+export const RIDE_START_HINT =
+  ' A rough starting area is enough to match rides, like "Stanford campus" or "downtown Palo Alto".';
+/** A question in the reply that is already about giving or getting a ride. */
+const ASKS_RIDE = /\b(?:rides?|carpool\w*|seats?|give \w+ a lift)\b[^.!?]*\?/i;
+/** A question in the reply about how they travel. */
+const ASKS_MODE =
+  /\b(?:walking|driving|biking|transit)\b[^.!?]*\?|\bhow (?:are|will) you (?:be )?get(?:ting)?\b[^.!?]*\?|\bhow you(?:'re| are| will be) getting\b[^.!?]*\?/i;
+
+/**
+ * Whether the question, or its one reminder, was added to this reply. Only for a plan whose
+ * places are on the map: on the made-up seed places every trip is a fixed number and a ride
+ * changes nothing. Not once the assistant's questions are used up. An answer is expected in the
+ * next message (`asking`, `reminding`).
+ */
+function askRide(
+  before: MemberState,
+  turn: { state: MemberState; reply: string },
+  pool: readonly Restaurant[],
+): { state: MemberState; reply: string; asked: boolean } {
+  const { state, reply } = turn;
+  const status = rideStatus(state);
+  if ((status !== "ask" && status !== "remind") || !canLocate(pool)) return { ...turn, asked: false };
+  // "Is that 20 minutes, or $20?" is code's own question and needs an answer by itself.
+  if (/minutes of travel, or \$/.test(reply)) return { ...turn, asked: false };
+  const remind = status === "remind";
+  const asking: MemberState = { ...state, chat: { ...state.chat, ride: remind ? "reminding" : "asking" } };
+  // The model asked in its own words. Its question does not say the plan names people; code adds that.
+  if (ASKS_RIDE.test(reply))
+    return { state: asking, reply: reply.includes(NAMED.trim()) ? reply : reply + NAMED, asked: true };
+  if (before.chat.turns >= MAX_ASSISTANT_TURNS) return { ...turn, asked: false };
+  const mode = travelModeOf(state);
+  if (remind) {
+    const again =
+      mode === "drive"
+        ? RIDE_REMINDERS.driver
+        : mode
+          ? RIDE_REMINDERS.rider
+          : ASKS_MODE.test(reply)
+            ? RIDE_REMINDERS.either
+            : RIDE_REMINDERS.full;
+    return { state: asking, reply: reply + again, asked: true };
+  }
+  const question =
+    mode === "drive"
+      ? RIDE_QUESTIONS.driver
+      : mode
+        ? RIDE_QUESTIONS.rider
+        : ASKS_MODE.test(reply)
+          ? RIDE_QUESTIONS.either
+          : RIDE_QUESTIONS.full;
+  // Not when the reply already asks where they are coming from.
+  const hint = state.startPoint || ASKS_START.test(reply) ? "" : RIDE_START_HINT;
+  return { state: asking, reply: reply + question + hint, asked: true };
+}
+
 /** What the person is told when even the nearest place is past their travel limit. */
 export const reachNote = (minutes: number, how: string, from: string, limit: number) =>
   ` (The nearest places I have are about ${minutes} min ${how} from ${from}, more than the ${limit} you asked for. I'll pick the closest that suits the group, but it may go over.)`;
@@ -1255,7 +1402,10 @@ async function modelTurn(
   const applied = applyAssistantOutput(state, output, pool, latest);
   const located = await withStart(applied.state, applied.reply, applied.startText, pool);
   const placed = tellReach(state, tellStart(located, applied.startText !== undefined, pool, plan), pool);
-  const done = askQuickPlaces(state, finishTurn(state, placed.state, placed.reply, applied.asks));
+  // One of code's own questions to a reply: rides first, the counter-place question in a later one.
+  const finished = finishTurn(state, placed.state, placed.reply, applied.asks);
+  const rides = askRide(state, finished, pool);
+  const done = rides.asked ? { state: rides.state, reply: rides.reply } : askQuickPlaces(state, finished);
   return { ...done, changed: preferencesChanged(state, done.state), source: "llm" };
 }
 
