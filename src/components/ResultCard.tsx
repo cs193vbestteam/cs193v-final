@@ -5,7 +5,7 @@ import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
-import { reserveInfo } from "@/lib/reserve";
+import { reserveInfo, telLink } from "@/lib/reserve";
 import { appleMapsRoute, googleMapsRoute } from "@/lib/route-links";
 import { describeRides } from "@/lib/rides";
 import { ActionWindow, WindowLink } from "./ActionWindow";
@@ -146,6 +146,8 @@ export function ResultCard({
   const mapsLink = showPlan && r.mapsUrl && /^https:\/\//.test(r.mapsUrl) ? r.mapsUrl : null;
   // Google's page for the place is where its "Reserve a table" button is, when it has one.
   const bookable = !!mapsLink && reserve?.status === "reservable";
+  // A Reserve button only where it leads somewhere: that page, or the restaurant's own site.
+  const canReserve = showPlan && !stale && !!reserve && reserve.status !== "walk_in" && (bookable || !!reserve.website);
   // Under the address on the plan itself: for a place with no map page, directions by name stand in for it.
   const directionsByName = showPlan && !stale && !mapsLink;
   // In the Route window, for anyone, from wherever they are: only for a place with an address to go to.
@@ -295,8 +297,38 @@ export function ResultCard({
 
       {/* What to do with the plan: one filled button, the rest outlined. */}
       <div className="plan-hero-actions">
-        {/* Share and the calendar first (the page's own buttons), then the map, then the other places. */}
+        {/* Share and the calendar first (the page's own buttons), then booking, the map, the other places. */}
         {actions}
+        {canReserve && reserve && (
+          // Only where there is a way to book: Google's page for a place that takes reservations, or
+          // the restaurant's own site. A walk-in place has no such button; the plan says so in words.
+          <ActionWindow label="Reserve" testId="plan-reserve">
+            <p>
+              {reserve.status === "reservable"
+                ? `${r.name} takes reservations${reserve.people ? ` (table for ${reserve.people})` : ""}.`
+                : `Google doesn't say whether ${r.name} takes reservations. Its website will.`}
+            </p>
+            <div className="mt-3 grid gap-2">
+              {bookable && (
+                // Where Google's own "Reserve a table" button is, when it has one.
+                <WindowLink href={mapsLink!} primary>
+                  Open in Google Maps{TO_RESERVE}
+                </WindowLink>
+              )}
+              {reserve.website && (
+                <WindowLink href={reserve.website} primary={!bookable}>
+                  Restaurant&apos;s website
+                </WindowLink>
+              )}
+              {reserve.phone &&
+                (telLink(reserve.phone) ? (
+                  <WindowLink href={telLink(reserve.phone)!}>Call {reserve.phone}</WindowLink>
+                ) : (
+                  <p className="text-center">{reserve.phone}</p>
+                ))}
+            </div>
+          </ActionWindow>
+        )}
         {showPlan && !stale && (route || directions || mapsLink) && (
           // One map button, with the map app to choose in its window. For the driver of a car it is
           // their drive, pickups and all; for everyone else it is the place itself.
@@ -323,8 +355,6 @@ export function ResultCard({
                     Apple Maps
                   </WindowLink>
                   <WindowLink href={route.google}>Google Maps</WindowLink>
-                  {/* The route is not the place's own page, which is where a table is booked. */}
-                  {bookable && <WindowLink href={mapsLink!}>Open in Google Maps{TO_RESERVE}</WindowLink>}
                 </div>
                 <p className="mt-3 text-center text-xs text-ink-3">
                   Only you see this: it has where your riders start. Stops in Apple Maps need iOS 18.4 or later.
@@ -332,20 +362,17 @@ export function ResultCard({
               </div>
             ) : (
               <>
-                <p>
-                  {r.name}
-                  {bookable ? " takes reservations: Google Maps has the button to book a table." : " on the map."}
-                </p>
+                <p>{r.name} on the map.</p>
                 <div className="mt-3 grid gap-2">
                   {directions && (
                     <WindowLink href={directions.apple} primary>
                       Apple Maps
                     </WindowLink>
                   )}
-                  {/* The place's own page on Google Maps, which is also where a table is booked. */}
+                  {/* The place's own page on Google Maps. */}
                   {(mapsLink || directions) && (
                     <WindowLink href={mapsLink ?? directions!.google} primary={!directions}>
-                      Google Maps{bookable && TO_RESERVE}
+                      Google Maps
                     </WindowLink>
                   )}
                 </div>
