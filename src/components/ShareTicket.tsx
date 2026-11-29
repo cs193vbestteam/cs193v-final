@@ -17,8 +17,10 @@ export type TicketFacts = {
   cost: string;
   /** "Thai" */
   kind: string;
-  /** The plan's page: the code on the stub opens it. Only members of the plan can read the page. */
+  /** Where the code on the stub leads: the plan's calendar file, or its page (members only) for a plan with no date. */
   url: string;
+  /** The code is the calendar file, and the stub says so. */
+  calendar?: boolean;
 };
 
 const W = 1200;
@@ -125,7 +127,7 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
     g.fillText(value, fx, top + 96);
   });
 
-  // The stub: the time, which is what people ask each other, and the way back to the plan.
+  // The stub: the time, which is what people ask each other, and the way into a calendar (or back to the plan).
   const mid = tear + (x + w - tear) / 2;
   const [clock, half = ""] = t.time.split(" ");
   label("Starts", mid, y + 66, "center");
@@ -147,7 +149,7 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
   const cell = Math.floor((box - 20) / count);
   const side = cell * count;
   const bx = mid - box / 2;
-  const by = y + 218;
+  const by = y + (t.calendar ? 206 : 218);
   g.fillStyle = paper;
   g.beginPath();
   g.roundRect(bx, by, box, box, 14);
@@ -157,7 +159,10 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
   for (let row = 0; row < count; row++)
     for (let col = 0; col < count; col++)
       if (qr.isDark(row, col)) g.fillRect(bx + inset + col * cell, by + inset + row * cell, cell, cell);
-  label("Scan for the plan", mid, by + box + 42, "center");
+  if (t.calendar) {
+    label("Scan to add", mid, by + box + 34, "center");
+    label("to your calendar", mid, by + box + 62, "center");
+  } else label("Scan for the plan", mid, by + box + 42, "center");
 }
 
 /**
@@ -250,7 +255,7 @@ export function ShareTicket({ ticket, message }: { ticket: TicketFacts; message:
             width={W}
             height={H}
             role="img"
-            aria-label={`${[ticket.place, ticket.address, ticket.date, ticket.time, ticket.cost, ticket.kind].filter(Boolean).join(", ")}. With a code that opens the plan.`}
+            aria-label={`${[ticket.place, ticket.address, ticket.date, ticket.time, ticket.cost, ticket.kind].filter(Boolean).join(", ")}. With a code that ${ticket.calendar ? "adds the plan to your calendar" : "opens the plan"}.`}
             className="block h-auto w-full rounded-xl"
           />
           <div className="mt-4 grid gap-2 sm:grid-cols-3">

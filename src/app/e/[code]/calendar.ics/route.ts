@@ -1,5 +1,7 @@
 import { calendarFileName, planCalendar } from "@/lib/calendar";
-import { AccessError, canRerun, getEventByCode, getResult, listMembers } from "@/lib/events";
+import { isTicketKey } from "@/lib/crypto";
+import { AccessError, canRerun, getEventByCode, getResult, getTicketResult, listMembers } from "@/lib/events";
+import type { StoredResult } from "@/lib/events";
 import { getRestaurant } from "@/lib/restaurants";
 import { currentUser } from "@/lib/session";
 
@@ -7,8 +9,11 @@ import { currentUser } from "@/lib/session";
  * The settled plan as a calendar file, for "Add to calendar" on the plan page. A real URL, not
  * a file made in the browser: a phone opens it straight into its calendar.
  *
- * Only for a member of the plan, like the page itself. Anyone else, a plan that does not exist
- * and a plan with nothing settled all get the same 404, so the address says nothing about a code.
+ * For a member of the plan, like the page itself, and for whoever holds the plan's ticket: the
+ * code on the ticket is this address with a key (`?k=`, crypto.ts `ticketKey`), so a guest on
+ * another phone, or someone not signed in, can scan it. The file holds what the ticket shows.
+ * Anyone else, a plan that does not exist and a plan with nothing settled all get the same 404,
+ * so the address says nothing about a code.
  *
  * And only while the plan is current. Once someone has changed an answer or joined, the page
  * shows the result as "Best so far" and takes the button away until it is re-run; the address
@@ -19,21 +24,29 @@ const notFound = () => new Response("Not found", { status: 404 });
 export async function GET(request: Request, { params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
   const user = await currentUser();
-  const event = user ? await getEventByCode(code) : null;
-  if (!user || !event || !event.date) return notFound();
+  const key = new URL(request.url).searchParams.get("k");
+  const event = user || key ? await getEventByCode(code) : null;
+  if (!event || !event.date) return notFound();
 
-  let result;
-  try {
-    result = await getResult(event.id, user.id);
-  } catch (err) {
-    if (err instanceof AccessError) return notFound();
-    throw err;
+  // A member, by their session. `current` is the page's own test for an out-of-date plan (`stale` in page.tsx).
+  let result: StoredResult | null = null;
+  let current = false;
+  if (user) {
+    try {
+      result = await getResult(event.id, user.id);
+      const members = await listMembers(event.id, user.id);
+      current = members.every((m) => m.ready) && !(await canRerun(event.id, user.id));
+    } catch (err) {
+      if (!(err instanceof AccessError)) throw err;
+    }
+  }
+  // Or the holder of the ticket, by its key: good for the result it was made from and no other.
+  if (!result && key) {
+    const ticket = await getTicketResult(event.id);
+    if (ticket && isTicketKey(key, event.id, ticket.result.decidedAt)) ({ result, current } = ticket);
   }
   const proposal = result && result.status !== "no_deal" ? result.proposal : null;
-  if (!result || !proposal) return notFound();
-  // The page's own test for an out-of-date plan (`stale` in page.tsx).
-  const members = await listMembers(event.id, user.id);
-  if (members.some((m) => !m.ready) || (await canRerun(event.id, user.id))) return notFound();
+  if (!result || !proposal || !current) return notFound();
   const place = result.places?.[proposal.restaurantId] ?? getRestaurant(proposal.restaurantId);
   if (!place) return notFound();
 

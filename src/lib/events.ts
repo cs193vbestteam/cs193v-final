@@ -973,6 +973,22 @@ export async function getResult(eventId: string, userId: string): Promise<Stored
     : null;
 }
 
+/**
+ * The result as a ticket's holder may have it: not for a member, so the caller must first have
+ * checked the ticket's key (crypto.ts `isTicketKey`) against `decidedAt`. Only for the calendar
+ * file, which holds what the ticket already shows. `current` is the page's own test for a plan
+ * that is still the plan: everyone done, and nobody changed or joined since.
+ */
+export async function getTicketResult(eventId: string): Promise<{ result: StoredResult; current: boolean } | null> {
+  const client = await db();
+  const { rows } = await client.execute({ sql: "SELECT result_json FROM events WHERE id = ?", args: [eventId] });
+  const raw = rows[0]?.result_json;
+  if (!raw) return null;
+  const result = forGroupSize(upgradeResult(JSON.parse(decryptOrPlain(String(raw), scope.plan(eventId, "result")))));
+  const state = await runState(eventId);
+  return { result, current: state.ready === state.members && !state.changedSince };
+}
+
 type LegacyTally = { yes: number; meh: number; no: number; reasons: Record<string, number> };
 const isLegacyTally = (t: unknown): t is LegacyTally => !!t && typeof t === "object" && "yes" in (t as object);
 

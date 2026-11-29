@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GET } from "@/app/e/[code]/calendar.ics/route";
 import { createUser, type User } from "@/lib/auth";
+import { ticketKey } from "@/lib/crypto";
 import { resetDbForTests } from "@/lib/db";
 import { createEvent, getResult, joinEvent, runNegotiation, sendMessage, setReady } from "@/lib/events";
 import { upcomingSaturday } from "./fixtures/plan-date";
@@ -23,10 +24,13 @@ beforeEach(() => {
 let n = 0;
 const makeUser = (name: string) =>
   createUser({ email: `${name}${n++}@test.dev`, displayName: name, password: "password123" });
-const fetchFile = (code: string) =>
-  GET(new Request(`http://settle.test/e/${code}/calendar.ics`, { headers: { host: "settle.test" } }), {
-    params: Promise.resolve({ code }),
-  });
+const fetchFile = (code: string, key?: string) =>
+  GET(
+    new Request(`http://settle.test/e/${code}/calendar.ics${key ? `?k=${key}` : ""}`, {
+      headers: { host: "settle.test" },
+    }),
+    { params: Promise.resolve({ code }) },
+  );
 
 async function settledPlan() {
   const a = await makeUser("Alice");
@@ -90,5 +94,45 @@ describe("the calendar file of a plan", () => {
     signedIn = a;
     expect((await fetchFile(event.inviteCode)).status).toBe(404);
     expect((await fetchFile("000000")).status).toBe(404);
+  });
+});
+
+describe("the calendar file, by the key on the plan's ticket", () => {
+  const keyOf = async (eventId: string, memberId: string) =>
+    ticketKey(eventId, (await getResult(eventId, memberId))!.decidedAt);
+
+  it("is given to whoever holds the key: not signed in, or signed in and not in the plan", async () => {
+    const { a, event } = await settledPlan();
+    const key = await keyOf(event.id, a.id);
+    const res = await fetchFile(event.inviteCode, key);
+    expect(res.status).toBe(200);
+    const file = (await res.text()).replace(/\r\n /g, "");
+    expect(file).toContain(`UID:${event.id}@settle`);
+    expect(file).not.toMatch(/Alice|Bob|@test\.dev/);
+    signedIn = await makeUser("Eve");
+    expect((await fetchFile(event.inviteCode, key)).status).toBe(200);
+  });
+
+  it("is not given for a wrong key, or another plan's key", async () => {
+    const { a, event } = await settledPlan();
+    const other = await settledPlan();
+    const key = await keyOf(event.id, a.id);
+    expect((await fetchFile(event.inviteCode, "x")).status).toBe(404);
+    expect((await fetchFile(event.inviteCode, key.slice(0, -1) + (key.endsWith("A") ? "B" : "A"))).status).toBe(404);
+    expect((await fetchFile(other.event.inviteCode, key)).status).toBe(404);
+    expect((await fetchFile("000000", key)).status).toBe(404);
+  });
+
+  it("stops working when the plan is out of date, and for good once it is re-run", async () => {
+    const { a, b, event } = await settledPlan();
+    const key = await keyOf(event.id, a.id);
+    await setReady(event.id, b.id, false);
+    expect((await fetchFile(event.inviteCode, key)).status).toBe(404);
+    await sendMessage(event.id, b.id, "make it $60");
+    await setReady(event.id, b.id, true);
+    await new Promise((r) => setTimeout(r, 5));
+    await runNegotiation(event.id, a.id);
+    expect((await fetchFile(event.inviteCode, key)).status).toBe(404);
+    expect((await fetchFile(event.inviteCode, await keyOf(event.id, a.id))).status).toBe(200);
   });
 });

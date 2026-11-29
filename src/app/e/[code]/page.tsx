@@ -31,6 +31,7 @@ import {
 import { avatarFor, groupAvatars } from "@/lib/avatar";
 import { PlanAvatar } from "@/components/HeaderAvatar";
 import { googleCalendarUrl } from "@/lib/calendar";
+import { ticketKey } from "@/lib/crypto";
 import { formatPlanDate, formatWhen } from "@/lib/plan-date";
 import { clockLabel } from "@/lib/constraints";
 import { ShareTicket } from "@/components/ShareTicket";
@@ -212,7 +213,10 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           title: event.title,
           place: chosen.name,
           ...(chosenAddress ? { address: chosenAddress } : {}),
-          url: planUrl,
+          // With a date the plan can go in a calendar, and the ticket's code is its calendar file:
+          // the key lets whoever holds the ticket fetch it without signing in (calendar.ics/route.ts).
+          url: event.date ? `${planUrl}/calendar.ics?k=${ticketKey(event.id, result.decidedAt)}` : planUrl,
+          calendar: !!event.date,
           date: event.date ? formatPlanDate(event.date) : "",
           time: clockLabel(result.proposal.slot),
           cost: `~$${chosen.pricePerPerson}/person`,
