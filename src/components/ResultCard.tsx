@@ -5,7 +5,9 @@ import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
+import { reserveInfo } from "@/lib/reserve";
 import { describeRides } from "@/lib/rides";
+import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 
 export const DIM_LABEL: Record<Dim, string> = {
   time: "timing",
@@ -91,6 +93,18 @@ export function ResultCard({
   const names = result.memberNames ?? [];
   // One tile per option on the shortlist, the plan first. Results stored before shortlists have the plan only.
   const listed = result.options?.length ? result.options : result.proposal ? [{ proposal: result.proposal }] : [];
+  // How to book a table at a place on the list (reserve.ts). The table is for whoever can come;
+  // a pair is not told that count, so there it is for the two of them.
+  const tableFor = outcomeOnly ? result.participants : canCome;
+  const reserveAt = (p: NonNullable<ReturnType<typeof place>>) =>
+    reserveInfo({
+      name: p.name,
+      reservable: "reservable" in p ? p.reservable : undefined,
+      mapsUrl: p.mapsUrl,
+      website: p.website,
+      phone: p.phone,
+      people: tableFor,
+    });
   const tiles: OptionTile[] = showPlan
     ? listed.flatMap((o: { proposal: Proposal; everyoneIn?: boolean }) => {
         const p = place(o.proposal.restaurantId);
@@ -107,6 +121,7 @@ export function ResultCard({
             ...(p.address ? { address: p.address } : {}),
             ...(p.mapsUrl ? { mapsUrl: p.mapsUrl } : {}),
             ...(o.everyoneIn !== undefined ? { everyoneIn: o.everyoneIn } : {}),
+            ...(reserveAt(p) ? { reserve: reserveAt(p)! } : {}),
           },
         ];
       })
@@ -116,6 +131,7 @@ export function ResultCard({
     dim: DIM_LABEL[x.dim],
   }));
 
+  const reserve = showPlan ? reserveAt(r) : null;
   const said = showPlan && "offers" in r ? (r.offers ?? []) : [];
   // The first one starts the line, so it starts with a capital.
   const offers = said.map((o, i) => (i === 0 ? o.charAt(0).toUpperCase() + o.slice(1) : o));
@@ -176,6 +192,8 @@ export function ResultCard({
                 {offers.join(" · ")}
               </p>
             )}
+            {/* Booking is a button beside the plan; a place that takes no reservations says so here. */}
+            {reserve?.status === "walk_in" && !stale && <ReserveLinks info={reserve} className="mt-3 max-w-2xl" />}
             {rideLines.length > 0 && !stale && (
               // Who drives whom, by name: the people in it answered their assistant's question about
               // rides, which says the plan names them (rides.ts). The same lines for everyone.
@@ -235,6 +253,19 @@ export function ResultCard({
       {/* What to do with the plan: one filled button, the rest outlined. */}
       <div className="plan-hero-actions">
         {actions}
+        {/* The plan's own place on the map, which is also where to reserve when it takes reservations. */}
+        {showPlan && !stale && r.mapsUrl && /^https:\/\//.test(r.mapsUrl) && (
+          <a
+            href={r.mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-ghost btn-sm mt-3 w-full"
+            data-testid="plan-maps"
+          >
+            Open in Google Maps{reserve?.status === "reservable" ? TO_RESERVE : ""}
+            <span className="sr-only"> (opens in a new tab)</span>
+          </a>
+        )}
         <PlanOptions tiles={tiles} />
         {rerun && <div className="mt-3">{rerun}</div>}
       </div>

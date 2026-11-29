@@ -66,27 +66,22 @@ export async function poolForEvent(eventId: string): Promise<{
  * wrong for most of them, and a per-person one must never be shown.
  */
 export type PlaceSummary = Pick<Place, "name" | "cuisine" | "pricePerPerson"> &
-  Pick<Restaurant, "rating" | "ratingCount" | "address" | "mapsUrl"> & {
+  Pick<Restaurant, "rating" | "ratingCount" | "address" | "mapsUrl" | "website" | "phone"> & {
     travelMin?: number;
     /** What kind of food it is, in words, from the place's main Google type: "ramen", "Indian". Optimizer results only. */
     kind?: string;
     /** A few things Google says the place has ("outdoor seating"). Public facts about the place, the same for everyone. */
     offers?: string[];
+    /** Whether Google says the place takes reservations: true or false. Left out when it does not say (reserve.ts). */
+    reservable?: boolean;
   };
 
 /**
  * Which of a place's features are worth a word on the plan, most telling first. The rating has
  * its own place on the card, and nearly every restaurant has room for a group and somewhere to park.
  */
-const OFFERS_SHOWN: readonly Feature[] = [
-  "outdoor",
-  "wheelchair",
-  "kids",
-  "reservable",
-  "alcohol",
-  "live_music",
-  "dogs",
-];
+const OFFERS_SHOWN: readonly Feature[] = ["outdoor", "wheelchair", "kids", "alcohol", "live_music", "dogs"];
+// Taking reservations has its own line on the plan, with where to book (reserve.ts).
 const MAX_OFFERS = 3;
 
 /**
@@ -103,6 +98,8 @@ export function summarizePlaces(places: readonly Place[], ids: Iterable<string>)
       .slice(0, MAX_OFFERS)
       .map((f) => FEATURE_WORDS[f]);
     if (offers.length) summary.offers = offers;
+    const reservable = p?.features?.reservable;
+    if (typeof reservable === "boolean") summary.reservable = reservable;
   }
   return out;
 }
@@ -121,6 +118,8 @@ export function summarize(restaurants: readonly Place[], ids: Iterable<string>):
       ...(r.rating !== undefined ? { rating: r.rating, ratingCount: r.ratingCount ?? 0 } : {}),
       ...(r.address ? { address: r.address } : {}),
       ...(r.mapsUrl ? { mapsUrl: r.mapsUrl } : {}),
+      ...(r.website ? { website: r.website } : {}),
+      ...(r.phone ? { phone: r.phone } : {}),
     };
   }
   return out;

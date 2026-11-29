@@ -58,6 +58,9 @@ export type Restaurant = {
   /** Street address and a Google Maps link, shown to the group for the chosen place. Places results only. */
   address?: string;
   mapsUrl?: string;
+  /** The place's own website and phone number, from Google. Places only. */
+  website?: string;
+  phone?: string;
 };
 
 /**

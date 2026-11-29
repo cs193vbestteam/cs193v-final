@@ -55,6 +55,9 @@ export type PlaceResult = {
   businessStatus?: string;
   formattedAddress?: string;
   googleMapsUri?: string;
+  /** The place's own website and phone number, for booking a table (reserve.ts). */
+  websiteUri?: string;
+  nationalPhoneNumber?: string;
   regularOpeningHours?: {
     periods?: {
       open: { day: number; hour: number; minute?: number };
@@ -94,6 +97,9 @@ export const PLACE_FIELDS = [
   "places.businessStatus",
   "places.formattedAddress",
   "places.googleMapsUri",
+  // The same tier as the rating and hours: how to reach the place to book a table.
+  "places.websiteUri",
+  "places.nationalPhoneNumber",
 ].join(",");
 
 /** A place rated below this, by at least MIN_REVIEWS people, is left out of the pool. */
@@ -273,6 +279,11 @@ export function toPlace(p: PlaceResult, center: LatLng): Place | null {
     ...(p.rating !== undefined ? { rating: p.rating, ratingCount: reviews } : {}),
     ...(p.formattedAddress ? { address: p.formattedAddress } : {}),
     ...(p.googleMapsUri ? { mapsUrl: p.googleMapsUri } : {}),
+    // Typed by the owner on Google, like the name: only a plain web address or a short number is kept.
+    ...(p.websiteUri && /^https?:\/\/[^\s"'<>]{4,300}$/i.test(p.websiteUri) ? { website: p.websiteUri } : {}),
+    ...(p.nationalPhoneNumber && /^[\d\s()+.-]{7,24}$/.test(p.nationalPhoneNumber.trim())
+      ? { phone: p.nationalPhoneNumber.trim() }
+      : {}),
   };
 }
 

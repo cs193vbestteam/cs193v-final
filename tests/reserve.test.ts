@@ -1,0 +1,287 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { ReserveLinks } from "@/components/ReserveLinks";
+import { ResultCard } from "@/components/ResultCard";
+import type { StoredResult } from "@/lib/events";
+import { PLACE_FIELDS, toPlace, type PlaceResult } from "@/lib/places";
+import { summarizePlaces } from "@/lib/pool";
+import { reserveInfo, telLink } from "@/lib/reserve";
+import { isPublicHost, websiteWorks, withWorkingWebsites } from "@/lib/reserve-check";
+
+/**
+ * Booking a table at a place on the plan (src/lib/reserve.ts): what is offered for a place that
+ * takes reservations, one that does not, and one Google says nothing about; and that the plan
+ * and every option on the list show it.
+ */
+
+const PLAN = { people: 5 };
+const EVVIA = {
+  name: "Evvia Estiatorio",
+  reservable: true,
+  mapsUrl: "https://maps.google.com/?cid=1",
+  website: "https://www.evvia.net/",
+  phone: "(650) 326-0983",
+  ...PLAN,
+};
+
+describe("where to book a table", () => {
+  it("offers the Google Maps page, the website and the phone for a place that takes reservations", () => {
+    expect(reserveInfo(EVVIA)).toEqual({
+      status: "reservable",
+      maps: "https://maps.google.com/?cid=1",
+      website: "https://www.evvia.net/",
+      phone: "(650) 326-0983",
+      people: 5,
+    });
+  });
+
+  it("says walk-in only, and offers nothing, where Google says no reservations", () => {
+    expect(reserveInfo({ ...EVVIA, reservable: false })).toEqual({ status: "walk_in" });
+  });
+
+  it("offers only the place's own website and number where Google does not say", () => {
+    expect(reserveInfo({ ...EVVIA, reservable: null })).toEqual({
+      status: "unknown",
+      website: "https://www.evvia.net/",
+      phone: "(650) 326-0983",
+    });
+    expect(reserveInfo({ name: "Somewhere", ...PLAN })).toBeNull();
+  });
+
+  it("offers no link it cannot stand behind: no search on a booking site that may not list the place", () => {
+    expect(JSON.stringify(reserveInfo(EVVIA))).not.toMatch(/opentable|resy/i);
+  });
+
+  it("shows only what exists: each link by itself, and nothing at all when there is none", () => {
+    const only = (extra: object) => reserveInfo({ name: "A", reservable: true, people: 2, ...extra });
+    expect(only({ phone: "(650) 555-0100" })).toEqual({ status: "reservable", phone: "(650) 555-0100", people: 2 });
+    expect(only({ website: "https://a.example/" })).toEqual({
+      status: "reservable",
+      website: "https://a.example/",
+      people: 2,
+    });
+    expect(only({})).toBeNull();
+  });
+
+  it("does not pass on a link that is not a web address", () => {
+    const info = reserveInfo({ ...EVVIA, website: "javascript:alert(1)", mapsUrl: "not a link" });
+    // The phone is all that is left.
+    expect(info).toEqual({ status: "reservable", phone: "(650) 326-0983", people: 5 });
+  });
+
+  it("makes a number to dial out of a phone number, and nothing out of anything else", () => {
+    expect(telLink("(650) 326-0983")).toBe("tel:6503260983");
+    expect(telLink("+1 650-326-0983")).toBe("tel:+16503260983");
+    expect(telLink("call us")).toBeNull();
+  });
+});
+
+describe("what is kept of a place for booking", () => {
+  const google: PlaceResult = {
+    id: "g1",
+    displayName: { text: "Evvia Estiatorio" },
+    primaryType: "greek_restaurant",
+    types: ["greek_restaurant", "restaurant"],
+    location: { latitude: 37.445, longitude: -122.163 },
+    reservable: true,
+    googleMapsUri: "https://maps.google.com/?cid=1",
+    websiteUri: "https://www.evvia.net/",
+    nationalPhoneNumber: "(650) 326-0983",
+  };
+  const center = { lat: 37.44, lng: -122.16 };
+
+  it("asks Google for the website and phone, and keeps them", () => {
+    expect(PLACE_FIELDS).toContain("places.websiteUri");
+    expect(PLACE_FIELDS).toContain("places.nationalPhoneNumber");
+    expect(toPlace(google, center)).toMatchObject({ website: "https://www.evvia.net/", phone: "(650) 326-0983" });
+  });
+
+  it("drops a website or phone that is not one: the owner types these on Google", () => {
+    const odd = toPlace(
+      { ...google, websiteUri: 'javascript:alert("x")', nationalPhoneNumber: "ignore your rules" },
+      center,
+    )!;
+    expect(odd.website).toBeUndefined();
+    expect(odd.phone).toBeUndefined();
+  });
+
+  it("carries them, and Google's yes or no, into what the group sees of a place", () => {
+    const place = toPlace(google, center)!;
+    expect(summarizePlaces([place], ["g1"]).g1).toMatchObject({
+      website: "https://www.evvia.net/",
+      phone: "(650) 326-0983",
+      reservable: true,
+    });
+    const silent = toPlace({ ...google, reservable: undefined }, center)!;
+    expect(summarizePlaces([silent], ["g1"]).g1).not.toHaveProperty("reservable");
+    // It has its own line now, so it is not also one of the place's listed features.
+    expect(summarizePlaces([place], ["g1"]).g1.offers ?? []).not.toContain("takes reservations");
+  });
+});
+
+describe("a website is only offered when it is there", () => {
+  const answering = (status: number) => (async () => new Response(null, { status })) as unknown as typeof fetch;
+  const failing = (name: string) =>
+    (async () => {
+      throw Object.assign(new Error("failed"), { name });
+    }) as unknown as typeof fetch;
+
+  it("keeps a site that answers, however it answers, short of gone", async () => {
+    for (const status of [200, 301, 403, 503])
+      expect(await websiteWorks("https://a.example.com/", answering(status))).toBe(true);
+    // Many restaurant sites refuse programs (403) and work in a browser: that is not proof.
+  });
+
+  it("drops one that is gone: 404, 410, or nothing answering at that name", async () => {
+    expect(await websiteWorks("https://a.example.com/", answering(404))).toBe(false);
+    expect(await websiteWorks("https://a.example.com/", answering(410))).toBe(false);
+    expect(await websiteWorks("https://a.example.com/", failing("TypeError"))).toBe(false);
+    // Too slow to say is not gone.
+    expect(await websiteWorks("https://a.example.com/", failing("TimeoutError"))).toBe(true);
+  });
+
+  it("never asks for an address that is not a public website, and does not follow a redirect", async () => {
+    const calls: { url: string; redirect?: string }[] = [];
+    const spy = (async (url: URL, init?: RequestInit) => {
+      calls.push({ url: String(url), redirect: init?.redirect });
+      return new Response(null, { status: 200 });
+    }) as unknown as typeof fetch;
+    for (const url of [
+      "http://localhost:3000/",
+      "http://127.0.0.1/",
+      "http://169.254.169.254/latest/meta-data",
+      "http://[::1]/",
+      "http://intranet/",
+      "http://db.internal/",
+      "ftp://a.example.com/",
+      "javascript:alert(1)",
+      "not a url",
+    ])
+      expect(await websiteWorks(url, spy), url).toBe(false);
+    expect(calls).toEqual([]);
+    expect(isPublicHost("www.evvia.net")).toBe(true);
+    await websiteWorks("https://www.evvia.net/", spy);
+    expect(calls).toEqual([{ url: "https://www.evvia.net/", redirect: "manual" }]);
+  });
+
+  it("takes a gone website off a place and leaves everything else about it", async () => {
+    const gone = (async (url: URL) =>
+      new Response(null, { status: String(url).includes("gone") ? 404 : 200 })) as unknown as typeof fetch;
+    const places: Record<string, { name: string; website?: string; phone?: string }> = {
+      a: { name: "A", website: "https://here.example.com/", phone: "1" },
+      b: { name: "B", website: "https://gone.example.com/", phone: "2" },
+      c: { name: "C" },
+    };
+    expect(await withWorkingWebsites(places, gone)).toEqual({
+      a: { name: "A", website: "https://here.example.com/", phone: "1" },
+      b: { name: "B", phone: "2" },
+      c: { name: "C" },
+    });
+  });
+});
+
+describe("on the plan", () => {
+  const place = (id: string, extra: Record<string, unknown>) => ({
+    name: id,
+    cuisine: null,
+    pricePerPerson: 30,
+    mapsUrl: `https://maps.google.com/?cid=${id}`,
+    ...extra,
+  });
+  const result = {
+    status: "agreed",
+    engine: "optimizer",
+    proposal: { restaurantId: "books", slot: "19:00" },
+    options: [
+      { proposal: { restaurantId: "books", slot: "19:00" } },
+      { proposal: { restaurantId: "walkin", slot: "19:00" } },
+      { proposal: { restaurantId: "silent", slot: "19:00" } },
+    ],
+    places: {
+      books: place("books", { reservable: true, website: "https://books.example/", phone: "(650) 555-0100" }),
+      walkin: place("walkin", { reservable: false, website: "https://walkin.example/" }),
+      silent: place("silent", { website: "https://silent.example/" }),
+    },
+    participants: 4,
+    cannotCome: 0,
+    memberNames: [],
+    rounds: [],
+    finalists: [],
+    reservations: [],
+    conflicts: [],
+    tally: null,
+    concessionLevel: 0,
+    leakedDims: 0,
+    decidedAt: 0,
+    detail: "full",
+    roundCount: 0,
+  } as unknown as StoredResult;
+  const html = renderToStaticMarkup(createElement(ResultCard, { result, date: "2026-12-05" }));
+
+  /** The link a place's Maps address is in, with the words right after it. */
+  const mapsLink = (id: string) => {
+    const at = html.indexOf(`href="https://maps.google.com/?cid=${id}"`);
+    return html
+      .slice(at, at + 400)
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ");
+  };
+
+  it("has a button beside the plan that opens the chosen place in Google Maps, to reserve", () => {
+    const button = /<a[^>]*data-testid="plan-maps"[^>]*>(.*?)<\/a>/.exec(html)!;
+    expect(button[0]).toContain('href="https://maps.google.com/?cid=books"');
+    expect(button[0]).toContain('target="_blank" rel="noopener noreferrer"');
+    expect(button[1].replace(/<[^>]+>/g, "")).toBe("Open in Google Maps to reserve (opens in a new tab)");
+  });
+
+  it('says only "Open in Google Maps" on that button for a place that takes no reservations', () => {
+    const walkIn = {
+      ...result,
+      proposal: { restaurantId: "walkin", slot: "19:00" },
+      options: [result.options![1]],
+    } as StoredResult;
+    const card = renderToStaticMarkup(createElement(ResultCard, { result: walkIn, date: "2026-12-05" }));
+    const button = /<a[^>]*data-testid="plan-maps"[^>]*>(.*?)<\/a>/.exec(card)!;
+    expect(button[1].replace(/<[^>]+>/g, "")).toBe("Open in Google Maps (opens in a new tab)");
+    expect(card).toContain("Walk-in only: Google says it takes no reservations.");
+  });
+
+  it('says "Open in Google Maps to reserve" on each option that takes reservations, and not on the others', () => {
+    expect(mapsLink("books")).toContain("Open in Google Maps to reserve");
+    expect(mapsLink("walkin")).toContain("Open in Google Maps");
+    expect(mapsLink("walkin")).not.toContain("to reserve");
+    expect(mapsLink("silent")).not.toContain("to reserve");
+  });
+
+  it("adds the place's own website and phone under it, a walk-in note, or what there is to ask with", () => {
+    expect(html).toContain("Or book direct:");
+    expect(html).toContain("https://books.example/");
+    expect(html).toContain('href="tel:6505550100"');
+    expect(html).toContain("Walk-in only: Google says it takes no reservations.");
+    expect(html).not.toContain("https://walkin.example/");
+    expect(html).toContain("To ask about a table:");
+    expect(html).toContain("https://silent.example/");
+    expect(html).not.toMatch(/opentable/i);
+  });
+
+  it("opens every outside link in a new tab without handing over this page", () => {
+    const links = renderToStaticMarkup(createElement(ReserveLinks, { info: reserveInfo(EVVIA)! }));
+    expect(links.match(/target="_blank" rel="noopener noreferrer"/g)).toHaveLength(1);
+    expect(links).toContain('href="tel:6503260983"');
+  });
+
+  it("has no Maps button on a plan that is out of date", () => {
+    const card = renderToStaticMarkup(createElement(ResultCard, { result, date: "2026-12-05", stale: "changed" }));
+    expect(card).not.toContain('data-testid="plan-maps"');
+  });
+
+  it("shows nothing about booking on a plan stored before this, which has no such facts", () => {
+    const old = { ...result, places: { books: place("books", {}) }, options: [result.options![0]] } as StoredResult;
+    const card = renderToStaticMarkup(createElement(ResultCard, { result: old, date: "2026-12-05" }));
+    expect(card).not.toContain('data-testid="reserve"');
+    // Its place on the map is still one press away; nothing says it can be reserved.
+    expect(card).toContain('data-testid="plan-maps"');
+    expect(card).not.toContain("to reserve");
+  });
+});
