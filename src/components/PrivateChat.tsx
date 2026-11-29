@@ -529,7 +529,8 @@ export function PrivateChat({
           <p className="mt-1.5 text-xs leading-relaxed text-ink-3">
             Your messages and meal preferences are sent to Anthropic&apos;s Claude. Anthropic does not use API chats for
             training by default. Its standard retention policy is up to 30 days, with longer retention for flagged
-            content or legal requirements. Your group sees the plan, not your chat.{" "}
+            content or legal requirements. Your group sees the plan, not your chat. If you answer about rides, the plan
+            shows your name with your ride.{" "}
             <a className="link link-small" href="/privacy" target="_blank" rel="noopener">
               How your data is used<span className="sr-only"> (opens in a new tab)</span>
             </a>

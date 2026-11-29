@@ -26,7 +26,7 @@ We put this explanation where users enter information instead of behind a checkb
 
 A notice under the message box also explains training and retention (added in #111). It reads:
 
-Your messages and meal preferences are sent to Anthropic's Claude. Anthropic does not use API chats for training by default. Its standard retention policy is up to 30 days, with longer retention for flagged content or legal requirements. Your group sees the plan, not your chat.
+Your messages and meal preferences are sent to Anthropic's Claude. Anthropic does not use API chats for training by default. Its standard retention policy is up to 30 days, with longer retention for flagged content or legal requirements. Your group sees the plan, not your chat. If you answer about rides, the plan shows your name with your ride.
 
 It ends with a link, “How your data is used”, to a privacy page (`/privacy`) that links to the three policies above. Users cannot currently choose a non-AI mode; automatic fallback after an error or spending limit is not an opt-out.
 
