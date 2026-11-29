@@ -438,9 +438,11 @@ describe("fuzzing: random groups on the three recorded pools", () => {
     }
   });
 
-  it("QUESTIONABLE: a pair who said nothing is sent to whatever is nearest, which can be a juice bar or a deli", () => {
+  // Was QUESTIONABLE: Wicker Park's nearest place is a juice bar, and the pair was sent there.
+  // A juice bar is no longer chosen while a restaurant is open (#289).
+  it("QUESTIONABLE: a pair who said nothing is sent to whatever restaurant is nearest, which can be a deli", () => {
     // Nothing is scored for people with no wishes, so the first tie-break that bites is total
-    // travel. The pools contain places nobody would call dinner. Upstream data as much as scoring.
+    // travel. A deli or a sandwich shop is a meal, if not everyone's idea of dinner.
     const silent: CaseMember[] = [
       { prefs: NOTHING, startPoint: null },
       { prefs: NOTHING, startPoint: null },
@@ -452,7 +454,7 @@ describe("fuzzing: random groups on the three recorded pools", () => {
       expect(result.startTime).toBe("18:00");
       return input.candidates.find((c) => c.id === result.restaurantId)!.primaryType;
     };
-    expect(mainType("wicker-park")).toBe("juice_shop");
+    expect(mainType("wicker-park")).toBe("mediterranean_restaurant");
     expect(mainType("long-island-city")).toBe("deli");
     expect(mainType("palo-alto-mountain-view")).toBe("sandwich_shop");
   });

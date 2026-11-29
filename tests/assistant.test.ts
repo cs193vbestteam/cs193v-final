@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  PRIVATE_NUMBER,
+  QUICK_PLACES_QUESTION,
   applyAssistantOutput,
   isShrug,
   assistantTurn,
@@ -21,6 +23,7 @@ import {
   describeState,
   emptyMemberState,
   missingRequired,
+  quickPlacesStatus,
   type MemberState,
 } from "@/lib/member-state";
 import {
@@ -1121,6 +1124,103 @@ describe("the conversation is run by code", () => {
     const second = await assistantTurn([{ role: "user", content: "thanks" }], first.state, RESTAURANTS);
     expect(second.changed).toBe(false);
     expect(second.state.chat.turns).toBe(2);
+  });
+});
+
+describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
+  const QUESTION = QUICK_PLACES_QUESTION.trim();
+
+  it("asks a vegetarian once, in the reply to the message that said so, after the model's own question", async () => {
+    stubModel((_m, call) =>
+      call === 0
+        ? {
+            reply: "Got it. Is there a budget you'd like to keep to?",
+            asks: "budget",
+            update: { time: { only: [{ meal: "dinner" }] }, dietary: ["vegetarian"] },
+          }
+        : { reply: "Got it.", asks: "none", update: { budget: { max: 40, strength: "must" } } },
+    );
+    const { state: after, replies } = await converse(["dinner, and I'm vegetarian", "under 40"]);
+    // The line about the private number is code's too, and stays with the question about money.
+    expect(replies[0]).toBe(`Got it. Is there a budget you'd like to keep to?${PRIVATE_NUMBER} ${QUESTION}`);
+    expect(replies[1]).not.toContain(QUESTION);
+    // Asked in the first reply, and the message after it has passed without an answer.
+    expect(after.chat.quickPlaces).toBe("asked");
+    // Not answered: a juice bar is then not a meal for them (optimizer.test.ts).
+    expect(after.prefs.quickPlaces).toBeUndefined();
+  });
+
+  it("asks someone who wants lighter food, and nobody else", async () => {
+    stubModel((message) => ({
+      reply: "Got it.",
+      asks: "none",
+      update: { nothingTheyCannotEat: true, cuisine: { liked: [message.includes("healthy") ? "healthy" : "Thai"] } },
+    }));
+    expect((await converse(["something healthy"])).replies[0]).toContain(QUESTION);
+    const thai = await converse(["Thai"]);
+    expect(thai.replies[0]).not.toContain(QUESTION);
+    expect(quickPlacesStatus(thai.state)).toBe("none");
+  });
+
+  it("records the answer, shows it to the person, and does not ask again", async () => {
+    const fetchMock = stubModel((_m, call) =>
+      call === 0
+        ? { reply: "Got it.", asks: "none", update: { dietary: ["vegan"] } }
+        : { reply: "Sounds good.", asks: "none", update: { quickPlaces: "ok" } },
+    );
+    const { state: after, replies } = await converse(["I'm vegan", "sure"]);
+    expect(systemOf(fetchMock, 1)).toContain("Quick counter places: your last message ended with code's question");
+    expect(after.prefs.quickPlaces).toBe("ok");
+    expect(replies[1]).not.toContain(QUESTION);
+    expect(describeState(after)).toContain("A quick counter place (a juice bar, a salad-bowl spot): fine");
+    expect(describeState(state({ quickPlaces: "no" }))).toContain(
+      "A quick counter place (a juice bar, a salad-bowl spot): would rather have a sit-down restaurant",
+    );
+  });
+
+  it("does not ask what they already said, or what the model's reply already asks", async () => {
+    stubModel(() => ({ reply: "Got it.", asks: "none", update: { dietary: ["vegetarian"], quickPlaces: "no" } }));
+    const said = await converse(["vegetarian, and a real restaurant please, not a smoothie place"]);
+    expect(said.replies[0]).not.toContain(QUESTION);
+    expect(said.state.prefs.quickPlaces).toBe("no");
+
+    stubModel(() => ({
+      reply: "Got it. Would a juice bar or a salad-bowl place work for you?",
+      asks: "none",
+      update: { dietary: ["vegetarian"] },
+    }));
+    const asked = await converse(["I'm vegetarian"]);
+    expect(asked.replies[0]).not.toContain(QUESTION);
+    expect(asked.state.chat.quickPlaces).toBe("asking");
+  });
+
+  it("does not take the model's word for an answer the person never gave", async () => {
+    // The real model read "any food" as a yes: nothing was asked and a juice bar counted as their dinner.
+    stubModel((_m, call) =>
+      call === 0
+        ? { reply: "Got it.", asks: "none", update: { dietary: ["vegetarian"], quickPlaces: "ok" } }
+        : call === 1
+          ? { reply: "Got it.", asks: "none", update: { budget: { max: 40 } } }
+          : { reply: "Got it.", asks: "none", update: { quickPlaces: "ok" } },
+    );
+    const { state: after, replies } = await converse(["vegetarian, any food", "under 40", "sounds good"]);
+    expect(replies[0]).toContain(QUESTION);
+    // "Sounds good" two messages after the question is not an answer to it either.
+    expect(after.prefs.quickPlaces).toBeUndefined();
+    expect(after.chat.quickPlaces).toBe("asked");
+  });
+
+  it("is not asked once the assistant's questions are used up", async () => {
+    stubModel(() => ({ reply: "Got it.", asks: "none", update: { dietary: ["vegetarian"] } }));
+    const { replies } = await converse(["I'm vegetarian"], state({}, { turns: MAX_ASSISTANT_TURNS }));
+    expect(replies[0]).not.toContain(QUESTION);
+  });
+
+  it("is in the tool and the instructions", () => {
+    expect(TOOL.input_schema.properties.update.properties.quickPlaces.enum).toEqual(["ok", "no"]);
+    expect(RUBRIC).toContain("quickPlaces:");
+    expect(PersonPreferencesSchema.safeParse({ version: 1, quickPlaces: "ok" }).success).toBe(true);
+    expect(PersonPreferencesSchema.safeParse({ version: 1, quickPlaces: "maybe" }).success).toBe(false);
   });
 });
 

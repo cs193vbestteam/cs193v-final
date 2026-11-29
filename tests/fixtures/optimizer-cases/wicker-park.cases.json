@@ -175,25 +175,10 @@
         }
       ],
       "expected": {
-        "restaurantId": "wicker-park-098",
+        "restaurantId": "wicker-park-082",
         "startTime": "18:00",
         "cannotCome": 0,
         "alternatives": [
-          {
-            "restaurantId": "wicker-park-096",
-            "startTime": "18:00",
-            "cannotCome": 0
-          },
-          {
-            "restaurantId": "wicker-park-099",
-            "startTime": "18:00",
-            "cannotCome": 0
-          },
-          {
-            "restaurantId": "wicker-park-082",
-            "startTime": "18:00",
-            "cannotCome": 0
-          },
           {
             "restaurantId": "wicker-park-095",
             "startTime": "18:00",
@@ -201,6 +186,21 @@
           },
           {
             "restaurantId": "wicker-park-100",
+            "startTime": "18:00",
+            "cannotCome": 0
+          },
+          {
+            "restaurantId": "wicker-park-011",
+            "startTime": "18:00",
+            "cannotCome": 0
+          },
+          {
+            "restaurantId": "wicker-park-091",
+            "startTime": "18:00",
+            "cannotCome": 0
+          },
+          {
+            "restaurantId": "wicker-park-097",
             "startTime": "18:00",
             "cannotCome": 0
           }
@@ -287,11 +287,6 @@
             "cannotCome": 1
           },
           {
-            "restaurantId": "wicker-park-096",
-            "startTime": "18:00",
-            "cannotCome": 1
-          },
-          {
             "restaurantId": "wicker-park-001",
             "startTime": "18:00",
             "cannotCome": 1
@@ -303,6 +298,11 @@
           },
           {
             "restaurantId": "wicker-park-027",
+            "startTime": "18:00",
+            "cannotCome": 1
+          },
+          {
+            "restaurantId": "wicker-park-044",
             "startTime": "18:00",
             "cannotCome": 1
           }

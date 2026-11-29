@@ -75,4 +75,4 @@ Whoever operates the server holds both the database and the encryption key, so t
 2. **A "must" limit can still be exceeded.** "At most $20" can end at a $45 place when nothing better exists. _Next:_ ask the class which outcome is fair, and decide whether a broken must becomes its own level.
 3. **What a small group can work out from the result,** and that extra accounts get around the three-person rule (#117). _Next:_ write down what each group size can infer and decide what to withhold.
 4. **Real groups.** One test so far, with two people outside the team (`docs/user-tests/`). _Next:_ a group of three or more.
-5. **Loose ends:** Google's tags are generous and juice bars pass as restaurants; four backend items from `SECURITY-AUDIT.md` are open.
+5. **Loose ends:** Google's tags are generous: juice bars and dessert shops pass as restaurants, so they are ranked below real ones and people who eat vegetarian or want lighter food are asked whether a quick counter place is okay (#289), but a salad-bowl chain Google files under a plain restaurant type is not recognised; four backend items from `SECURITY-AUDIT.md` are open.

@@ -1,4 +1,4 @@
-import { matchCuisine } from "./cuisine-table";
+import { lightKindOf, matchCuisine } from "./cuisine-table";
 import { MAX_ALTERNATIVES, type Choice, type OptimizerInput, type OptimizerResult } from "./optimizer-handoff";
 import {
   DEFAULT_START_TIME,
@@ -25,15 +25,27 @@ import {
  * How options are ordered:
  *   1. Fewest people who cannot come. A person cannot come when the option breaks one of
  *      their hard rules (`canAttend`). This always wins over everything below.
- *   2. Highest group welfare among the people who can come: the product of their
+ *   2. Fewest people for whom the place is not a meal (`notAMealFor`): a juice bar, an ice
+ *      cream shop, a bakery. See "Not a meal" below.
+ *   3. Highest group welfare among the people who can come: the product of their
  *      satisfactions (Nash product), so one unhappy person costs more than one delighted
  *      person gains.
- *   3. Ties: the option that leaves people least far below the welfare floor (see below),
+ *   4. Ties: the option that leaves people least far below the welfare floor (see below),
  *      then the one that suits whoever finished first, then a place whose main Google
  *      type is food somebody asked for, then a start time in the dinner hours (17:00 to
  *      20:00) over one outside them, then least total travel, then the start time nearest
  *      18:00, then the cheaper place, then id and time, so the order never depends on the
  *      order of the input.
+ *
+ * Not a meal (#289): Google lists juice bars, dessert shops and bakeries among restaurants,
+ * tags them `vegetarian_restaurant`, and they are cheap and often close, so on what people say
+ * about budget, distance and diet they score as well as any restaurant. A dinner plan was
+ * settled on a juice bar that way. Nothing a person says about money or distance means "a
+ * snack will do", so such a place comes after every place that is a meal for more of the
+ * people coming, whatever it scores. It is still in the pool: it wins when nothing else is
+ * open, and it is an ordinary candidate for anyone who asked for that kind of place or said a
+ * quick counter place is fine. It is counted per person, so one person's yes does not send the
+ * rest of the group to a juice bar.
  *
  * Dinner hours before travel: when nobody asked for a time, a place that is only open at
  * 23:00 or at 10:00 must not win because it is a minute closer. Inside the dinner hours every
@@ -142,6 +154,25 @@ export function canAttend(prefs: PersonPreferences, r: CandidateRestaurant, star
   // says nothing the place is a maybe, like a vegetarian at a place with no vegetarian answer.
   if ((prefs.features?.needed ?? []).some((f) => r.features?.[f] === false)) return false;
   return true;
+}
+
+/**
+ * Whether this place is not somewhere this person would call a meal (#289). It keeps nobody
+ * out; it only orders the options (see the top of this file).
+ *
+ * Goes by what Google calls the place (`lightKindOf`). A place the person asked for is always
+ * a meal to them: by name, by its food ("salad"), or by its kind ("a café", "dessert"). Beyond
+ * that their answer about quick counter places decides, and when they gave none a snack place
+ * is not a meal and a salad-bowl place is.
+ */
+export function notAMealFor(prefs: PersonPreferences, r: CandidateRestaurant): boolean {
+  const kind = lightKindOf(r);
+  if (kind === null) return false;
+  if ((prefs.wantedRestaurants ?? []).some((x) => x.id === r.id)) return false;
+  if (kind === "snack" && prefs.style?.wanted?.includes("cafe")) return false;
+  if (r.primaryType && askedFor(prefs, r.primaryType)) return false;
+  if (prefs.quickPlaces !== undefined) return prefs.quickPlaces === "no";
+  return kind === "snack";
 }
 
 /**
@@ -266,6 +297,8 @@ export type RankedOption = {
   restaurantId: string;
   startTime: StartTime;
   cannotCome: number;
+  /** How many of the people who can come would not call this place a meal (`notAMealFor`). */
+  notAMeal: number;
   scores: (number | null)[];
   welfare: number;
   /** How far the people who can come are below `WELFARE_FLOOR`, added up: 0 or negative. */
@@ -312,6 +345,7 @@ export function rankOptions(input: OptimizerInput): RankedOption[] {
       const belowFloor = sum(coming.map((s) => Math.min(0, s - WELFARE_FLOOR)));
       const totalTravel = sum(input.people.flatMap((p, i) => (scores[i] === null ? [] : [r.travelMin[p.id] ?? 0])));
       const cannotCome = scores.length - coming.length;
+      const notAMeal = input.people.filter((p, i) => scores[i] !== null && notAMealFor(p.prefs, r)).length;
       const main = r.primaryType;
       const mainTypeAskedFor =
         main !== undefined && input.people.some((p, i) => scores[i] !== null && askedFor(p.prefs, main));
@@ -319,6 +353,7 @@ export function rankOptions(input: OptimizerInput): RankedOption[] {
         restaurantId: r.id,
         startTime,
         cannotCome,
+        notAMeal,
         scores,
         welfare,
         belowFloor,
@@ -357,6 +392,7 @@ export function rankOptions(input: OptimizerInput): RankedOption[] {
     const kb = keys.get(b)!;
     return (
       a.cannotCome - b.cannotCome ||
+      a.notAMeal - b.notAMeal ||
       larger(ka.welfare, kb.welfare) ||
       larger(ka.belowFloor, kb.belowFloor) ||
       // Whoever finished first: the first finishing place whose holders prefer one of the two.

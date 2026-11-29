@@ -4,12 +4,13 @@ import {
   allowedToAsk,
   describeState,
   missingRequired,
+  quickPlacesStatus,
   type MemberState,
   type Variable,
 } from "./member-state";
 import { TRAVEL_MODES } from "./geo";
 import { cleanPlaceName } from "./places";
-import { DIETARY_NEEDS, FEATURES, MEALS, PRIORITY_DIMS, STRENGTHS, STYLES } from "./optimizer-input";
+import { DIETARY_NEEDS, FEATURES, MEALS, PRIORITY_DIMS, QUICK_PLACES, STRENGTHS, STYLES } from "./optimizer-input";
 
 /**
  * The private assistant's instructions (#83). Two parts:
@@ -84,6 +85,8 @@ features: what the place itself should offer, from this list only: ${LIST(FEATUR
 - wanted: nice to have ("somewhere we can sit outside if it's nice"). When unsure, wanted.
 Work out which one fits from what they mean. Something about the place that is not on the list (quiet, a view) goes in notes.
 
+quickPlaces: whether a quick counter place counts as this meal for them: a juice or açaí bar, a smoothie place, a salad-bowl spot, somewhere with little or no seating. ok: they are fine with one ("sure", "a juice bar works", "I love those salad-bowl places"). no: they want a proper sit-down restaurant ("no, a real restaurant", "not a smoothie place"). Code asks this once of people who eat vegetarian or vegan or want lighter food, in its own words after your reply, so do not ask it yourself; STATE says when it has been asked, and a short "yes", "fine" or "no" right after it is the answer to it. Outside that, record it only when they speak of such a place themselves; "any food", "anything is fine" and "no restrictions" are about cuisine and diet and say nothing here. Wanting a café, dessert or coffee is style, not this.
+
 priority: only when they say what matters most, in their order, from ${LIST(PRIORITY_DIMS)}.
 wantedRestaurants, excludedRestaurants: names of particular places, as they typed them. Code looks for the place later; do not say whether it is available.
 notes: anything else they want remembered that fits nowhere above.
@@ -153,6 +156,20 @@ function startLine(state: MemberState): string {
     : "Where they start from: not known (only matters if they care about distance)";
 }
 
+/** Where the question about quick counter places stands, when it has come up at all. */
+function quickPlacesLine(state: MemberState): string[] {
+  if (state.prefs.quickPlaces !== undefined) return [];
+  if (state.chat.quickPlaces === "asking")
+    return [
+      'Quick counter places: your last message ended with code\'s question whether a juice bar or a salad-bowl spot is okay. If this message answers it (even a bare "yes" or "no"), record quickPlaces. Do not ask it again.',
+    ];
+  if (state.chat.quickPlaces === "asked")
+    return ["Quick counter places: asked earlier, not answered. Do not ask again; record it only if they bring it up."];
+  if (quickPlacesStatus(state) === "ask")
+    return ["Quick counter places: not asked yet. Code will ask after your reply; do not ask it yourself."];
+  return [];
+}
+
 /** The per-request half of the prompt. Written by code from the stored state; same lines every time. */
 export function stateBlock(state: MemberState, plan?: PlanContext): string {
   const words = describeState(state);
@@ -172,6 +189,7 @@ export function stateBlock(state: MemberState, plan?: PlanContext): string {
         ? `Topics that have not come up, which you may raise: ${allowed.join(", ")}. A follow-up on something they said is always allowed.`
         : 'Topics that have not come up: none. Ask only if something they said needs a detail to be usable; otherwise invite them to add anything or press "I\'m done".',
     startLine(state),
+    ...quickPlacesLine(state),
     `Still needed before they can press "I'm done": ${required.length ? required.join(", ") : "nothing"}`,
     `Replies you have left: ${left} of ${MAX_ASSISTANT_TURNS}`,
   ].join("\n");
@@ -316,6 +334,12 @@ export const TOOL = {
               wanted: { type: "array", items: { type: "string", enum: [...FEATURES] }, description: "Nice to have." },
               strength: STRENGTH,
             },
+          },
+          quickPlaces: {
+            type: "string",
+            enum: [...QUICK_PLACES],
+            description:
+              "Whether a quick counter place (a juice bar, a salad-bowl spot) is okay for this meal: ok, or no when they want a sit-down restaurant.",
           },
           priority: { type: "array", items: { type: "string", enum: [...PRIORITY_DIMS] } },
           wantedRestaurants: NAMES,

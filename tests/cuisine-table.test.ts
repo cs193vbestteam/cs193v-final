@@ -12,6 +12,7 @@ import {
   findCuisine,
   findStyle,
   isMealCandidate,
+  lightKindOf,
   knownCuisineWords,
   labelOf,
   legacyCuisineOf,
@@ -466,6 +467,37 @@ describe("places to eat", () => {
     }
     expect(isMealCandidate({ types: [] })).toBe(false);
     expect(isMealCandidate({})).toBe(false);
+  });
+});
+
+describe("places that are not a sit-down meal (#289)", () => {
+  it("are drinks, sweets and coffee by their main type, and a salad-bowl counter is its own kind", () => {
+    for (const primaryType of ["juice_shop", "acai_shop", "ice_cream_shop", "dessert_shop", "bakery", "coffee_shop"])
+      expect(lightKindOf({ primaryType }), primaryType).toBe("snack");
+    expect(lightKindOf({ primaryType: "salad_shop" })).toBe("bowl");
+    for (const primaryType of ["thai_restaurant", "restaurant", "sandwich_shop", "deli", "bar", "vegan_restaurant"])
+      expect(lightKindOf({ primaryType }), primaryType).toBeNull();
+  });
+
+  it("ignore side tags, except a juice or açaí tag on a place with no main type of its own", () => {
+    expect(
+      lightKindOf({ primaryType: "thai_restaurant", types: ["thai_restaurant", "coffee_shop", "cafe"] }),
+    ).toBeNull();
+    expect(lightKindOf({ primaryType: "restaurant", types: ["restaurant", "cafe", "bakery"] })).toBeNull();
+    expect(lightKindOf({ primaryType: "restaurant", types: ["juice_shop", "vegan_restaurant"] })).toBe("snack");
+    expect(lightKindOf({ types: ["acai_shop", "restaurant"] })).toBe("snack");
+    expect(lightKindOf({})).toBeNull();
+  });
+
+  it("believe a dessert tag on a plain `restaurant` only when it has no cuisine of its own", () => {
+    // An açaí-bowl shop near Stanford, as Google returned it: the place a live run of #289 chose next.
+    const acaiBowls = ["vegan_restaurant", "vegetarian_restaurant", "brazilian_restaurant", "ice_cream_shop"];
+    expect(lightKindOf({ primaryType: "restaurant", types: [...acaiBowls, "dessert_shop", "restaurant"] })).toBe(
+      "snack",
+    );
+    // A pizza place that also bakes and sells ice cream.
+    const pizza = ["restaurant", "bagel_shop", "ice_cream_shop", "cafe", "dessert_shop", "bakery", "pizza_restaurant"];
+    expect(lightKindOf({ primaryType: "restaurant", types: pizza })).toBeNull();
   });
 });
 
