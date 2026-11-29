@@ -3,7 +3,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareMessage } from "@/components/GroupActions";
-import { nudgeMessage, resultMessage } from "@/lib/share";
+import { directionsUrl, nudgeMessage, resultMessage } from "@/lib/share";
 
 vi.mock("next/navigation", () => ({ useRouter: vi.fn() }));
 vi.mock("@/app/actions", () => ({ runNegotiationAction: vi.fn() }));
@@ -12,15 +12,30 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const url = "http://localhost/e/abc";
 
 describe("messages for the group chat", () => {
-  it("the result message names the plan, the time and the link, and nothing else", () => {
-    const text = resultMessage({ title: "Saturday dinner", place: "Bibim Bowl", when: "Sat dinner", options: 6, url });
-    expect(text).toBe(`Saturday dinner is settled: Sat dinner · Bibim Bowl. See all 6 options: ${url}`);
+  it("the result message names the plan, the time, the place and the link, and nothing else", () => {
+    const text = resultMessage({ title: "Saturday dinner", place: "Bibim Bowl", when: "Sat dinner", url });
+    expect(text).toBe(`Saturday dinner is settled: Sat dinner · Bibim Bowl. View the settled plan: ${url}`);
   });
 
-  it("a single option is called the plan", () => {
-    expect(resultMessage({ title: "Dinner", place: "Noodle Lab", when: "Sun lunch", options: 1, url })).toContain(
-      "See the plan:",
-    );
+  it("the address follows the place when it is known, and the other options are not offered", () => {
+    const text = resultMessage({
+      title: "Dinner",
+      place: "Noodle Lab",
+      address: "12 Main St, Palo Alto",
+      when: "Sun lunch",
+      url,
+    });
+    expect(text).toContain("Noodle Lab, 12 Main St, Palo Alto. View the settled plan:");
+    expect(text).not.toMatch(/options/i);
+  });
+
+  it("directions go to the place by its name and address, from wherever the person is", () => {
+    const link = new URL(directionsUrl("Noodle Lab & Bar", "12 Main St, Palo Alto"));
+    expect(link.origin + link.pathname).toBe("https://www.google.com/maps/dir/");
+    expect(link.searchParams.get("api")).toBe("1");
+    expect(link.searchParams.get("destination")).toBe("Noodle Lab & Bar, 12 Main St, Palo Alto");
+    expect(link.searchParams.has("origin")).toBe(false);
+    expect(new URL(directionsUrl("Noodle Lab")).searchParams.get("destination")).toBe("Noodle Lab");
   });
 
   it("the nudge gives a count and never a name", () => {

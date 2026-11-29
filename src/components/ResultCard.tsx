@@ -8,6 +8,7 @@ import { getRestaurant } from "@/lib/restaurants";
 import { reserveInfo } from "@/lib/reserve";
 import { describeRides } from "@/lib/rides";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
+import { directionsUrl } from "@/lib/share";
 
 export const DIM_LABEL: Record<Dim, string> = {
   time: "timing",
@@ -132,6 +133,10 @@ export function ResultCard({
   }));
 
   const reserve = showPlan ? reserveAt(r) : null;
+  const address = showPlan && "address" in r ? r.address : undefined;
+  // The place's own map page is a button beside the plan; without one, directions by name stand in for it.
+  const hasMap = showPlan && !!r.mapsUrl && /^https:\/\//.test(r.mapsUrl);
+  const directions = showPlan && !stale && !hasMap;
   const said = showPlan && "offers" in r ? (r.offers ?? []) : [];
   // The first one starts the line, so it starts with a capital.
   const offers = said.map((o, i) => (i === 0 ? o.charAt(0).toUpperCase() + o.slice(1) : o));
@@ -186,6 +191,17 @@ export function ResultCard({
                 </div>
               ))}
             </dl>
+            {/* Where to go, on the plan itself: nobody should have to open the other options to find it. */}
+            {(address || directions) && (
+              <p className="plan-hero-where" data-testid="plan-where">
+                {address && <span>{address}</span>}
+                {directions && (
+                  <a href={directionsUrl(r.name, address)} target="_blank" rel="noopener noreferrer" className="link">
+                    Get directions<span className="sr-only"> (opens Google Maps in a new tab)</span>
+                  </a>
+                )}
+              </p>
+            )}
             {offers.length > 0 && (
               // What the place itself offers, from Google: the same line for everyone in the group.
               <p className="mt-4 max-w-2xl text-sm text-ink-2" data-testid="place-offers">
@@ -254,7 +270,7 @@ export function ResultCard({
       <div className="plan-hero-actions">
         {actions}
         {/* The plan's own place on the map, which is also where to reserve when it takes reservations. */}
-        {showPlan && !stale && r.mapsUrl && /^https:\/\//.test(r.mapsUrl) && (
+        {hasMap && !stale && (
           <a
             href={r.mapsUrl}
             target="_blank"

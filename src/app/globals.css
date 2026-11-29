@@ -717,6 +717,19 @@ form:focus-within .plan-ticket {
   letter-spacing: -0.01em;
   line-height: 1.2;
 }
+.plan-hero-where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.25rem 1rem;
+  margin-top: 1.1rem;
+  font-size: 1rem;
+  color: var(--color-ink-2);
+}
+.plan-hero-where .link {
+  padding-block: 0.25rem;
+  color: var(--color-ink);
+}
 .plan-hero-actions {
   display: flex;
   flex-direction: column;

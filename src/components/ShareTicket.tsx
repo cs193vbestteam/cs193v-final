@@ -1,11 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import qrcode from "qrcode-generator";
 
 export type TicketFacts = {
   /** The plan's own name. */
   title: string;
   place: string;
+  /** The place's street address, when it is known. */
+  address?: string;
   /** "Fri, Dec 4" */
   date: string;
   /** "7:00 PM" */
@@ -14,15 +17,17 @@ export type TicketFacts = {
   cost: string;
   /** "Thai" */
   kind: string;
+  /** The plan's page: the code on the stub opens it. Only members of the plan can read the page. */
+  url: string;
 };
 
 const W = 1200;
 const H = 630;
 
 /**
- * Draws the plan as a ticket: what the group already sees on the page (place, day, time, cost,
- * kind) and nothing of anyone's own answers. Drawn in the browser, so the picture is never stored
- * and no address serves it.
+ * Draws the plan as a ticket: what the group already sees on the page (place, address, day, time,
+ * cost, kind) and nothing of anyone's own answers, with a code that opens the plan's page. Drawn
+ * in the browser, code included, so the picture is never stored and no address serves it.
  */
 function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: string; sans: string; mono: string }) {
   const g = canvas.getContext("2d");
@@ -88,7 +93,16 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
   }
   g.font = `400 ${size}px ${fonts.serif}`;
   while (g.measureText(name).width > room && name.length > 4) name = `${name.slice(0, -2).trimEnd()}…`;
-  g.fillText(name, left, y + 74 + 60 + size * 0.78);
+  const baseline = y + 74 + 60 + size * 0.78;
+  g.fillText(name, left, baseline);
+  if (t.address) {
+    // Where to go, under the name: one line, cut if it is longer than the ticket.
+    g.font = `400 30px ${fonts.sans}`;
+    g.fillStyle = dim;
+    let where = t.address;
+    while (g.measureText(where).width > room && where.length > 4) where = `${where.slice(0, -2).trimEnd()}…`;
+    g.fillText(where, left, baseline + 52);
+  }
 
   // Three facts under a rule.
   const top = y + h - 150;
@@ -111,18 +125,39 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
     g.fillText(value, fx, top + 96);
   });
 
-  // The stub: the time, which is what people ask each other.
+  // The stub: the time, which is what people ask each other, and the way back to the plan.
   const mid = tear + (x + w - tear) / 2;
   const [clock, half = ""] = t.time.split(" ");
-  label("Starts", mid, y + 150, "center");
-  g.font = `400 84px ${fonts.serif}`;
+  label("Starts", mid, y + 66, "center");
+  g.font = `400 72px ${fonts.serif}`;
   g.fillStyle = seal;
   g.textAlign = "center";
-  g.fillText(clock, mid, y + 250);
-  g.font = `500 30px ${fonts.sans}`;
+  g.fillText(clock, mid, y + 146);
+  g.font = `500 26px ${fonts.sans}`;
   g.fillStyle = paper;
-  g.fillText(half, mid, y + 296);
-  label(t.date, mid, y + h - 70, "center");
+  g.fillText(half, mid, y + 184);
+
+  // A picture carries no link, so the ticket carries the plan's address as a code to scan:
+  // dark on paper with a quiet margin, which is what a phone's camera reads most surely.
+  const qr = qrcode(0, "M");
+  qr.addData(t.url);
+  qr.make();
+  const count = qr.getModuleCount();
+  const box = 196;
+  const cell = Math.floor((box - 20) / count);
+  const side = cell * count;
+  const bx = mid - box / 2;
+  const by = y + 218;
+  g.fillStyle = paper;
+  g.beginPath();
+  g.roundRect(bx, by, box, box, 14);
+  g.fill();
+  g.fillStyle = ink;
+  const inset = (box - side) / 2;
+  for (let row = 0; row < count; row++)
+    for (let col = 0; col < count; col++)
+      if (qr.isDark(row, col)) g.fillRect(bx + inset + col * cell, by + inset + row * cell, cell, cell);
+  label("Scan for the plan", mid, by + box + 42, "center");
 }
 
 /**
@@ -214,7 +249,7 @@ export function ShareTicket({ ticket, message }: { ticket: TicketFacts; message:
             width={W}
             height={H}
             role="img"
-            aria-label={`${ticket.place}, ${ticket.date}, ${ticket.time}, ${ticket.cost}, ${ticket.kind}`}
+            aria-label={`${[ticket.place, ticket.address, ticket.date, ticket.time, ticket.cost, ticket.kind].filter(Boolean).join(", ")}. With a code that opens the plan.`}
             className="block h-auto w-full rounded-xl"
           />
           <div className="mt-4 grid gap-2 sm:grid-cols-3">
