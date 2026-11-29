@@ -58,7 +58,8 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
         )}
       </section>
 
-      <section className="mt-12">
+      {/* "Return" on a plan page lands here (e/[code]/page.tsx); the margin clears the top bar, which stays on screen. */}
+      <section id="plans" className="mt-12 scroll-mt-24">
         <div data-arrive className="flex items-baseline justify-between border-b border-line pb-3">
           <h2 className="font-serif text-2xl">Your plans</h2>
           <span className="font-mono text-xs uppercase tracking-wider text-ink-3">
