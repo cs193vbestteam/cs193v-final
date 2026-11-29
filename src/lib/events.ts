@@ -15,7 +15,7 @@ import type { MemberState } from "./member-state";
 import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
-import { getMemory, rememberFrom } from "./memory-store";
+import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./memory-store";
 import { myMatches, myTrip } from "./my-matches";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
@@ -286,7 +286,7 @@ async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembe
   // What is remembered about them from an earlier plan is offered in the opening message, and
   // recorded only once they say it is still right (recall.ts). Read once, when they first join.
   const joining = !(await isMember(eventId, userId));
-  const memory = joining ? await getMemory(userId) : null;
+  const memory = joining ? await myMemory(userId) : null;
   if (joining) {
     await client.execute({
       sql: `INSERT INTO members (event_id, user_id, constraints_enc, ready, joined_at, status_enc)
@@ -631,7 +631,53 @@ export async function setReady(eventId: string, userId: string, ready: boolean):
   }
   await saveConstraints(eventId, userId, c, ready);
   // Done: what this chat says about the person, as opposed to this dinner, is kept for their next plan.
-  if (ready) await rememberFrom(userId, c);
+  if (ready) {
+    await catchUpMemory(userId);
+    await rememberFrom(userId, c);
+  }
+}
+
+/**
+ * For someone who finished chats before anything was remembered (memory-store.ts): read the chats
+ * they are done with, once, oldest first. Each is opened with their own key, as their own page
+ * opens it. A chat that will not open is skipped; this never fails what it is part of.
+ */
+async function catchUpMemory(userId: string): Promise<void> {
+  try {
+    if (!(await neverRemembered(userId))) return;
+    const client = await db();
+    const { rows } = await client.execute({
+      sql: `SELECT m.event_id, m.constraints_enc, e.scenario, ${prefixed("m", STATUS_COLUMNS)}
+            FROM members m JOIN events e ON e.id = m.event_id WHERE m.user_id = ?`,
+      args: [userId],
+    });
+    const finished = rows.flatMap((row) => {
+      try {
+        const eventId = String(row.event_id);
+        const status = readStatus(row, eventId, userId);
+        if (!status.ready) return [];
+        const state = scenarioFor(parseScenarioId(row.scenario)).parseConstraints(
+          decryptJson(String(row.constraints_enc), scope.constraints(eventId, userId)),
+        );
+        return [{ state, at: status.readyAt ?? 0 }];
+      } catch {
+        return [];
+      }
+    });
+    finished.sort((a, b) => a.at - b.at);
+    await rememberEarlier(
+      userId,
+      finished.map((f) => f.state),
+    );
+  } catch (err) {
+    console.error("Could not read earlier chats for what to remember:", (err as Error).message);
+  }
+}
+
+/** What is remembered about this person, their earlier finished chats included. Null for a guest or nothing. */
+export async function myMemory(userId: string) {
+  await catchUpMemory(userId);
+  return getMemory(userId);
 }
 
 export const NOTHING_CHANGED =

@@ -5,7 +5,7 @@ import { DeleteAccountForm } from "@/components/DangerActions";
 import { ReturnLink } from "@/components/ReturnLink";
 import { avatarFor } from "@/lib/avatar";
 import { forgetMemoryAction } from "@/app/actions";
-import { getMemory } from "@/lib/memory-store";
+import { myMemory } from "@/lib/events";
 import { describeMemory } from "@/lib/recall";
 import { requireUser } from "@/lib/session";
 
@@ -14,7 +14,7 @@ export const metadata = { title: "Account — Settle" };
 export default async function AccountPage() {
   const user = await requireUser("/account");
   // What is kept about them between plans (memory.ts). A guest has none.
-  const memory = user.guest ? null : await getMemory(user.id);
+  const memory = user.guest ? null : await myMemory(user.id);
   const remembered = memory ? describeMemory(memory) : [];
   return (
     <div className="mx-auto mt-8 max-w-2xl sm:mt-14">
