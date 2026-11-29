@@ -55,8 +55,9 @@ export default function PrivacyPage() {
         What happens to what you <em>tell us</em>.
       </h1>
       <p className="lede mt-5">
-        Your group sees the plan, not your chat. An AI model reads your chat to turn it into preferences, and a program
-        on our server uses everyone&apos;s preferences to pick the place and time.
+        Your group sees the plan, not your chat. If you answer about rides, the plan shows your name with your ride. An
+        AI model reads your chat to turn it into preferences, and a program on our server uses everyone&apos;s
+        preferences to pick the place and time.
       </p>
 
       <div className="mt-10 space-y-8">
