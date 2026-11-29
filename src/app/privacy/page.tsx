@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { ReturnLink } from "@/components/ReturnLink";
 
 export const metadata = { title: "Privacy — Settle" };
 
@@ -50,6 +51,7 @@ export default function PrivacyPage() {
     <div className="mx-auto mt-10 max-w-2xl sm:mt-16">
       {/* How much of the page has been read (PageMotion). It says nothing a screen reader needs. */}
       <div aria-hidden data-progress className="read-progress" />
+      <ReturnLink label="Return to the home page" />
       <p className="eyebrow">Privacy</p>
       <h1 className="display mt-3 text-4xl sm:text-5xl">
         What happens to what you <em>tell us</em>.
