@@ -15,7 +15,9 @@ import type { MemberState } from "./member-state";
 import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
+import { getMemory, rememberFrom } from "./memory-store";
 import { myMatches, myTrip } from "./my-matches";
+import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
 import type { Rides } from "./rides";
 import { optimize } from "./optimizer";
@@ -280,7 +282,11 @@ async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembe
   const scenario = scenarioFor(event.scenario);
   const client = await db();
   const now = Date.now();
-  if (!(await isMember(eventId, userId))) {
+  // What is remembered about them from an earlier plan is offered in the opening message, and
+  // recorded only once they say it is still right (recall.ts). Read once, when they first join.
+  const joining = !(await isMember(eventId, userId));
+  const memory = joining ? await getMemory(userId) : null;
+  if (joining) {
     await client.execute({
       sql: `INSERT INTO members (event_id, user_id, constraints_enc, ready, joined_at, status_enc)
             SELECT ?, ?, ?, 0, 0, ? WHERE (SELECT COUNT(*) FROM members WHERE event_id = ?) < ?
@@ -288,7 +294,12 @@ async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembe
       args: [
         eventId,
         userId,
-        encryptJson(scenario.emptyConstraints(), scope.constraints(eventId, userId)),
+        encryptJson(
+          memory
+            ? { ...scenario.emptyConstraints(), recall: { memory, status: "offered" } }
+            : scenario.emptyConstraints(),
+          scope.constraints(eventId, userId),
+        ),
         encryptStatus(newStatus(now), eventId, userId),
         eventId,
         event.maxMembers,
@@ -304,7 +315,13 @@ async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembe
     sql: "SELECT COUNT(*) AS n FROM messages WHERE event_id = ? AND user_id = ?",
     args: [eventId, userId],
   });
-  if (Number(rows[0].n) === 0) await addMessage(eventId, userId, "assistant", scenario.openingMessage);
+  if (Number(rows[0].n) === 0)
+    await addMessage(
+      eventId,
+      userId,
+      "assistant",
+      memory ? `${scenario.openingMessage} ${recallQuestion(memory)}` : scenario.openingMessage,
+    );
 }
 
 export async function createEvent(
@@ -612,6 +629,8 @@ export async function setReady(eventId: string, userId: string, ready: boolean):
     throw new AccessError("Tell your assistant a bit more first: it still needs " + missing.join(", "));
   }
   await saveConstraints(eventId, userId, c, ready);
+  // Done: what this chat says about the person, as opposed to this dinner, is kept for their next plan.
+  if (ready) await rememberFrom(userId, c);
 }
 
 export const NOTHING_CHANGED =

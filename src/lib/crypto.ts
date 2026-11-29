@@ -46,6 +46,8 @@ const make = (...parts: string[]): Scope => {
 export const scope = {
   /** A user's email (users.email_enc). */
   email: (userId: string) => make("user", userId, "email"),
+  /** What is remembered about a user between plans (users.memory_enc; memory.ts). */
+  memory: (userId: string) => make("user", userId, "memory"),
   /** A user's display name (users.display_name). */
   displayName: (userId: string) => make("user", userId, "display_name"),
   /** One member's constraints in one plan (members.constraints_enc). */

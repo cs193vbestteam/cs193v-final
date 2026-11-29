@@ -61,6 +61,7 @@ import {
   FEATURES,
   type Feature,
 } from "./optimizer-input";
+import { recalled } from "./recall";
 import type { Restaurant } from "./restaurants";
 import { MAX_SEATS } from "./rides";
 import { cleanPlaceName } from "./places";
@@ -182,6 +183,10 @@ const ToolOutput = z.object({
   // at all, and the rule-based reader, which cannot run tasks, takes the turn.
   onTopic: z.boolean(),
   asks: z.string().optional(),
+  // Their answer to "is what I remember still right?" (recall.ts). Any other word is dropped.
+  recall: z.string().optional().catch(undefined),
+  // What of it no longer holds, in their words ("fish", "vegetarian", "car").
+  recallExcept: z.array(z.string().max(60)).max(8).optional().catch(undefined),
   // The same slip as `update` below: a list sent as a string, or one name sent bare.
   // What they took back altogether ("I'm not vegetarian after all", "forget where I'm coming
   // from"). Words outside the list are dropped, not failed on.
@@ -729,7 +734,31 @@ const NO_ROOM =
 /** Said once when someone offers or asks for a ride without having been asked: the question itself says it otherwise. */
 export const RIDE_NAMED = " (The plan will show the group who is driving and who rides with whom, by name.)";
 
+/**
+ * What the model's answer does to the person's record. When their opening message offered back
+ * what was remembered from an earlier plan (recall.ts) and this message says it is still right,
+ * that is recorded first, and whatever the message itself says is then applied on top of it: so
+ * "yes, but I'm not vegetarian any more" keeps the rest and drops the diet.
+ */
 export function applyAssistantOutput(
+  state: MemberState,
+  output: AssistantOutput,
+  pool: readonly Pick<Restaurant, "id" | "name">[],
+  latestMessage = "",
+): { state: MemberState; reply: string; asks: Variable | null; startText?: string; dropped: string[] } {
+  let start = recalled(state, latestMessage, output.recall, output.recallExcept);
+  // Confirmed in this very message, which also says they are not driving this time: the
+  // remembered car does not come along, whatever the model listed as changed.
+  const mode = (output.update?.travel as { mode?: unknown } | undefined)?.mode;
+  if (start !== state && start.recall?.status === "confirmed" && typeof mode === "string" && mode !== "drive") {
+    const prefs = { ...start.prefs };
+    if (!state.prefs.ride) delete prefs.ride;
+    start = { ...start, prefs, travelMode: state.travelMode };
+  }
+  return applyOutput(start, output, pool, latestMessage);
+}
+
+function applyOutput(
   state: MemberState,
   output: AssistantOutput,
   pool: readonly Pick<Restaurant, "id" | "name">[],
@@ -1431,11 +1460,13 @@ export async function rulesTurn(
   pool: readonly Restaurant[],
 ): Promise<AssistantTurn> {
   const latest = [...history].reverse().find((t) => t.role === "user")?.content ?? "";
-  const current = toRulesView(state);
+  // A bare yes or no to "is what I remember still right?" is read by code (recall.ts), so it works here too.
+  const started = recalled(state, latest);
+  const current = toRulesView(started);
   const read = ruleTurn(latest, current, { askStart: canLocate(pool) });
   const limited = enforceLimits({ reply: read.reply, update: read.update, source: "rules" });
   const { update, reply } = await resolveStart(limited.update, limited.reply, pool);
-  const after = applyLegacyUpdate(state, update);
+  const after = applyLegacyUpdate(started, update);
   const view = toRulesView(after);
   const next = view.pending ?? missingFields(view)[0];
   const done = finishTurn(state, after, reply, (next && RULE_QUESTION[next]) ?? null);

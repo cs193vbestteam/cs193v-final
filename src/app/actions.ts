@@ -31,6 +31,8 @@ import {
 import { planDateSchema } from "@/lib/plan-date";
 import { DEFAULT_SCENARIO, ScenarioIdSchema, scenarioFor } from "@/lib/scenario";
 import { planCodeFrom } from "@/lib/plan-code";
+import { MEMORY_ITEMS, type MemoryItem } from "@/lib/memory";
+import { forgetMemory } from "@/lib/memory-store";
 import { currentUser, endSession, requireUser, startSession } from "@/lib/session";
 import { safeNext } from "@/lib/redirect";
 
@@ -295,6 +297,17 @@ export async function leavePlanAction(eventId: string, inviteCode: string): Prom
   }
   revalidatePath("/");
   redirect("/");
+}
+
+/**
+ * Forgets one thing remembered about the caller between plans, or all of it (memory.ts). Their
+ * own memory only; anything that is not one of the listed things does nothing.
+ */
+export async function forgetMemoryAction(item: string): Promise<void> {
+  const user = await requireUser("/account");
+  if (item === "all" || (MEMORY_ITEMS as readonly string[]).includes(item))
+    await forgetMemory(user.id, item as MemoryItem | "all");
+  revalidatePath("/account");
 }
 
 /** Deletes the caller's account and all their data. Asks for the password again first. */

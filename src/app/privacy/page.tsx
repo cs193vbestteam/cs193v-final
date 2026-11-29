@@ -147,10 +147,24 @@ export default function PrivacyPage() {
             show you your own chat and to work out the plan. Your password is never stored, only a one-way fingerprint
             of it.
           </p>
+          <p>
+            When you press &ldquo;I&apos;m done&rdquo;, a few things about you, as opposed to that one meal, are kept
+            for your next plan: what you cannot or will not eat, where you usually come from, how you usually travel,
+            whether you have a car, and whether a quick counter place is fine. They are stored encrypted like the rest.
+            Your next assistant shows them to you and asks whether they are still right before using any of them, and
+            that offer is part of what the AI reads. Guests have nothing remembered.
+          </p>
           <p>Nothing is deleted automatically yet. You can delete it yourself:</p>
           <List
             items={[
-              "Leave a plan, and your chat and preferences for that plan are removed.",
+              "Leave a plan, and your chat and preferences for that plan are removed. What is remembered for next time stays.",
+              <>
+                See and forget what is remembered for next time, one thing or all of it, on the{" "}
+                <Link href="/account" className="link">
+                  account page
+                </Link>
+                .
+              </>,
               "Delete a plan you created, and everyone's chats for it go with it.",
               <>
                 Delete your account on the{" "}

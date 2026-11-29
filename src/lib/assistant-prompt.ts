@@ -12,6 +12,7 @@ import {
 } from "./member-state";
 import { TRAVEL_MODES } from "./geo";
 import { cleanPlaceName } from "./places";
+import { describeMemory } from "./recall";
 import { DIETARY_NEEDS, FEATURES, MEALS, PRIORITY_DIMS, QUICK_PLACES, STRENGTHS, STYLES } from "./optimizer-input";
 
 /**
@@ -174,6 +175,15 @@ function quickPlacesLine(state: MemberState): string[] {
   return [];
 }
 
+/** What was remembered from an earlier plan and offered in the opening message, while it is unanswered. */
+function recallLine(state: MemberState): string[] {
+  if (state.recall?.status !== "offered") return [];
+  const items = describeMemory(state.recall.memory).map((m) => `${m.label}: ${m.text}`);
+  return [
+    `Remembered from an earlier plan, offered in your opening message and NOT recorded yet: ${items.join("; ")}. Their answer to "is that still right?" goes in recall: "confirm" when they say yes, and also when they say part of it changed ("all the same, but I'm biking this time" is confirm, never decline). What no longer holds goes in recallExcept, a word or two each, in their words: a diet ("vegetarian"), a food ("fish", "Indian"), or "car", "start", "allergies". Code records everything else. What is new goes in update as usual (a new diet, a new start, biking this time). "decline" when none of it applies any more. Leave recall out when the message says nothing about it, and do not ask about it again. None of it counts as answered until they confirm: if they have not, what they cannot eat is still needed.`,
+  ];
+}
+
 /** Where the question about rides stands, once it has been asked. */
 function rideLine(state: MemberState): string[] {
   if (rideStatus(state) === "answered" || state.chat.ride === null) return [];
@@ -212,6 +222,7 @@ export function stateBlock(state: MemberState, plan?: PlanContext): string {
     startLine(state),
     ...quickPlacesLine(state),
     ...rideLine(state),
+    ...recallLine(state),
     `Still needed before they can press "I'm done": ${required.length ? required.join(", ") : "nothing"}`,
     `Replies you have left: ${left} of ${MAX_ASSISTANT_TURNS}`,
   ].join("\n");
@@ -246,6 +257,18 @@ export const TOOL = {
         type: "string",
         enum: [...VARIABLES, "none"],
         description: "The one variable your reply asks about, or none.",
+      },
+      recall: {
+        type: "string",
+        enum: ["confirm", "decline"],
+        description:
+          "Only when STATE says something remembered from an earlier plan is on offer: confirm when this message says it is still right (also when part of it changed), decline when none of it applies. Leave out when the message does not speak to it.",
+      },
+      recallExcept: {
+        type: "array",
+        items: { type: "string" },
+        description:
+          'With recall confirm: what of the remembered things no longer holds, a word or two each, in their words ("fish", "vegetarian", "car", "start", "allergies").',
       },
       forget: {
         type: "array",
