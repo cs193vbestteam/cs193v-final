@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useActionState, useState } from "react";
 import { guestAction, type FormState } from "@/app/actions";
 import { CodeSlots } from "./CodeSlots";
+import { ReturnLink } from "./ReturnLink";
 
 /** Joining with a plan code and a name, no account (#160). */
 export function GuestForm({ code }: { code: string }) {
@@ -15,6 +16,7 @@ export function GuestForm({ code }: { code: string }) {
   return (
     <div className="mx-auto mt-8 grid max-w-4xl items-start gap-10 sm:mt-16 lg:grid-cols-[1fr_minmax(0,24rem)]">
       <div className="rise max-w-md" style={{ "--d": "0s" } as React.CSSProperties}>
+        <ReturnLink label="Return to the home page" className="mb-6" />
         <p className="eyebrow">{code ? "You're invited" : "No account needed"}</p>
         <h1 className="display mt-4 text-5xl sm:text-6xl">
           Just the <em>code.</em>

@@ -2,6 +2,7 @@ import { InfoTip } from "@/components/InfoTip";
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { DeleteAccountForm } from "@/components/DangerActions";
+import { ReturnLink } from "@/components/ReturnLink";
 import { avatarFor } from "@/lib/avatar";
 import { forgetMemoryAction } from "@/app/actions";
 import { getMemory } from "@/lib/memory-store";
@@ -17,6 +18,7 @@ export default async function AccountPage() {
   const remembered = memory ? describeMemory(memory) : [];
   return (
     <div className="mx-auto mt-8 max-w-2xl sm:mt-14">
+      <ReturnLink label="Return to the home page" />
       <p className="eyebrow rise">Account</p>
       <h1
         className="display rise mt-3 flex items-center gap-4 text-4xl sm:text-5xl"

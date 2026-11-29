@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useActionState } from "react";
 import type { FormState } from "@/app/actions";
+import { ReturnLink } from "./ReturnLink";
 
 type Props = {
   mode: "login" | "signup";
@@ -21,6 +22,7 @@ export function AuthForm({ mode, action, next, guestName }: Props) {
   return (
     <div className="mx-auto mt-8 grid max-w-4xl items-start gap-10 sm:mt-16 lg:grid-cols-[1fr_minmax(0,24rem)]">
       <div className="rise max-w-md" style={{ "--d": "0s" } as React.CSSProperties}>
+        <ReturnLink label="Return to the home page" className="mb-6" />
         <p className="eyebrow">
           {upgrading ? "Keep your plans" : joining ? "You're invited" : signup ? "New account" : "Welcome back"}
         </p>
