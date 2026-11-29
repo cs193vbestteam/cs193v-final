@@ -1,4 +1,5 @@
 import { cache } from "react";
+import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AddToCalendar } from "@/components/AddToCalendar";
@@ -240,6 +241,13 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
       <PlanReadyWatcher eventId={event.id} title={event.title} ready={!!result} />
       {/* The header shows the same animal as the group list does for this person. */}
       <PlanAvatar name={avatars.get(user.id) ?? avatarFor(user.id)} />
+      {/* Back to the list of your plans (#299): under the wordmark, where a way back is looked for.
+          It goes to the list itself, which is below the form on the home page. */}
+      <div className="rise mb-4">
+        <Link href="/#plans" className="btn-ghost btn-sm" aria-label="Return to your plans">
+          <span aria-hidden>←</span> Return
+        </Link>
+      </div>
       <div className="rise flex flex-wrap items-end justify-between gap-x-6 gap-y-3 border-b border-line pb-5">
         <div className="min-w-0">
           {/* Once there is a plan, the place is the headline and the plan's own name steps back. */}

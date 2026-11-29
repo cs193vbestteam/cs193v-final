@@ -87,4 +87,11 @@ test("the plan form has visible labels, the plan page is named after the plan, a
   });
   expect(small).toEqual([]);
   expect(short).toEqual([]);
+
+  // From a plan there is a labelled way back to the list of your plans, and it lands on the list (#299):
+  // a Return button under the wordmark.
+  await page.getByRole("link", { name: "Return to your plans" }).click();
+  await expect(page).toHaveURL(/\/#plans$/);
+  await expect(page.getByRole("heading", { name: "Your plans" })).toBeInViewport();
+  await expect(page.getByRole("link", { name: /Sunday lunch/ })).toBeInViewport();
 });
