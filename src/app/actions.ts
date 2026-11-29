@@ -310,13 +310,19 @@ export async function forgetMemoryAction(item: string): Promise<void> {
   revalidatePath("/account");
 }
 
-/** Deletes the caller's account and all their data. Asks for the password again first. */
+/**
+ * Deletes the caller's account and all their data. Asks for the password again first, except of
+ * a guest: they never chose one, and the session they are here with is all there is to check.
+ * For a guest this is also the only way to leave, since they have nothing to log back in with.
+ */
 export async function deleteAccountAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
-  try {
-    await authenticate({ email: user.email, password: String(form.get("password") ?? "") });
-  } catch (err) {
-    return { error: err instanceof AuthError ? "That password isn't right" : friendly(err) };
+  if (!user.guest) {
+    try {
+      await authenticate({ email: user.email, password: String(form.get("password") ?? "") });
+    } catch (err) {
+      return { error: err instanceof AuthError ? "That password isn't right" : friendly(err) };
+    }
   }
   try {
     await deleteAccount(user.id);
@@ -324,7 +330,7 @@ export async function deleteAccountAction(_: FormState, form: FormData): Promise
   } catch (err) {
     return { error: friendly(err) };
   }
-  redirect("/signup");
+  redirect(user.guest ? "/" : "/signup");
 }
 
 /**

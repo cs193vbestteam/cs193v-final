@@ -154,15 +154,18 @@ export function PlanDangerZone({
 }
 
 /** Account deletion: same two steps, and the password is asked again before anything is removed. */
-export function DeleteAccountForm() {
+export function DeleteAccountForm({ guest = false }: { guest?: boolean }) {
   const [state, formAction, pending] = useActionState(deleteAccountAction, {});
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const password = useRef<HTMLInputElement>(null);
   const panelId = useId();
 
+  const cancel = useRef<HTMLButtonElement>(null);
+
+  // A guest has no password to give: the keyboard starts on the way back out instead.
   useEffect(() => {
-    if (open) password.current?.focus();
+    if (open) (password.current ?? cancel.current)?.focus();
   }, [open]);
 
   function close() {
@@ -196,7 +199,7 @@ export function DeleteAccountForm() {
           <p className="text-sm font-medium text-ink">Delete your account?</p>
           <ul className="mt-2 space-y-1 text-sm text-ink-2">
             {[
-              "Your account, including your email and password",
+              guest ? "Your name here as a guest" : "Your account, including your email and password",
               "Your private chats and constraints in every plan",
               "Plans you created that nobody else has joined; the others pass to the earliest member",
               "Results of plans you are in: those groups will need to find a plan again",
@@ -208,22 +211,25 @@ export function DeleteAccountForm() {
             ))}
           </ul>
           <p className="mt-2 text-sm text-ink-2">This cannot be undone.</p>
-          <div className="mt-4 max-w-xs">
-            <label className="label" htmlFor="delete-password">
-              Confirm with your password
-            </label>
-            <input
-              ref={password}
-              className="input"
-              id="delete-password"
-              name="password"
-              type="password"
-              required
-              autoComplete="current-password"
-            />
-          </div>
+          {/* A guest never chose a password; being here in this browser is all they have. */}
+          {!guest && (
+            <div className="mt-4 max-w-xs">
+              <label className="label" htmlFor="delete-password">
+                Confirm with your password
+              </label>
+              <input
+                ref={password}
+                className="input"
+                id="delete-password"
+                name="password"
+                type="password"
+                required
+                autoComplete="current-password"
+              />
+            </div>
+          )}
           <div className="mt-4 flex flex-wrap gap-2">
-            <button type="button" className="btn-ghost btn-sm" disabled={pending} onClick={close}>
+            <button ref={cancel} type="button" className="btn-ghost btn-sm" disabled={pending} onClick={close}>
               Cancel
             </button>
             <button className="btn btn-sm" disabled={pending}>
