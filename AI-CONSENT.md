@@ -12,7 +12,7 @@ We reviewed the following official pages on November 17:
 
 ## What we send
 
-Claude receives up to 20 recent messages, the person's recorded meal preferences, and our assistant instructions. This can include budget, availability, diet, allergy notes, and named restaurants.
+Claude receives up to 20 recent messages, the person's recorded meal preferences, and our assistant instructions. This can include budget, availability, diet, allergy notes, named restaurants, how they are getting there, and what they said about rides.
 
 We do not add account names, emails, account IDs, invite codes, or other members' records. Personal details typed into the chat can still be sent. Stored starting-point coordinates are not added to the prompt.
 
