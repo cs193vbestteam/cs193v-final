@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { ActionWindow, WindowLink } from "@/components/ActionWindow";
 import { Avatar } from "@/components/Avatar";
 import { PlanDangerZone } from "@/components/DangerActions";
 import { AutoRefresh, CopyInvite, NegotiateButton, ShareMessage } from "@/components/GroupActions";
@@ -217,9 +218,20 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           cost: `~$${chosen.pricePerPerson}/person`,
           kind: ("kind" in chosen && chosen.kind) || chosen.cuisine || "restaurant",
         }}
-        // The plan in the person's own calendar, in the same window. Only for a plan with a date.
-        calendar={event.date ? { fileUrl: `/e/${code}/calendar.ics`, googleUrl: googleCalendar } : null}
       />
+      {/* The plan in the person's own calendar: a calendar file, which Apple Calendar and Outlook open,
+          and Google Calendar's own form, filled in. Only for a plan with a date. */}
+      {event.date && (
+        <ActionWindow label="Add to calendar" testId="plan-calendar">
+          <div className="grid gap-2">
+            <WindowLink href={`/e/${code}/calendar.ics`} primary download>
+              Apple Calendar
+            </WindowLink>
+            {googleCalendar && <WindowLink href={googleCalendar}>Google Calendar</WindowLink>}
+          </div>
+          <p className="mt-3 text-center text-xs text-ink-3">Outlook and other calendars open the Apple file.</p>
+        </ActionWindow>
+      )}
     </>
   );
   const rerun = (

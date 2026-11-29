@@ -1,13 +1,15 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it } from "vitest";
+import { ActionWindow, WindowLink } from "@/components/ActionWindow";
 import { ShareTicket } from "@/components/ShareTicket";
 
 /**
- * "Share", one of the four buttons beside a settled plan (src/components/ShareTicket.tsx): the
- * plan for the person's own calendar lives in its window, with the picture and the message. The
- * calendar file's contents are in calendar.test.ts.
+ * The first two buttons beside a settled plan: "Share with the group" (src/components/ShareTicket.tsx)
+ * and "Add to calendar", a window with the calendars to choose from (the plan page builds it from
+ * ActionWindow). The calendar file's contents are in calendar.test.ts.
  */
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -30,47 +32,49 @@ const TICKET = {
   url: "https://settle.example/e/123456",
 };
 const GOOGLE = "https://calendar.google.com/calendar/render?action=TEMPLATE&text=Dinner";
-async function render(calendar: { fileUrl: string; googleUrl: string | null } | null) {
-  container = document.createElement("div");
-  document.body.appendChild(container);
-  root = createRoot(container);
-  await act(async () =>
-    root!.render(createElement(ShareTicket, { ticket: TICKET, message: "Dinner is settled", calendar })),
-  );
-  const dialog = container.querySelector("dialog")!;
-  const link = (name: string) => [...dialog.querySelectorAll("a")].find((a) => a.textContent!.startsWith(name));
-  return { dialog, button: container.querySelector("button")!, link };
-}
 
-describe("Share", () => {
-  it("is one button, called Share, that opens the window for sharing the plan", async () => {
-    const { dialog, button } = await render({ fileUrl: "/e/123456/calendar.ics", googleUrl: GOOGLE });
-    expect(button.textContent).toBe("Share");
+describe("Share with the group", () => {
+  it("is the filled button, and opens the window for sharing the plan, which has no calendar in it", async () => {
+    container = document.createElement("div");
+    document.body.appendChild(container);
+    root = createRoot(container);
+    await act(async () => root!.render(createElement(ShareTicket, { ticket: TICKET, message: "Dinner is settled" })));
+    const button = container.querySelector("button")!;
+    const dialog = container.querySelector("dialog")!;
+    expect(button.textContent).toBe("Share with the group");
+    expect(button.className).toBe("btn w-full");
     expect(dialog.getAttribute("aria-label")).toBe("Share the plan");
     expect([...dialog.querySelectorAll("button")].map((b) => b.textContent)).toEqual(
       expect.arrayContaining(["Copy picture", "Download", "Copy message"]),
     );
+    expect(dialog.textContent).not.toContain("Calendar");
+  });
+});
+
+describe("Add to calendar", () => {
+  // The components take their contents as children, which createElement's types want in the props.
+  const el = createElement as (type: unknown, props: object, ...children: unknown[]) => React.ReactElement;
+  const html = renderToStaticMarkup(
+    el(
+      ActionWindow,
+      { label: "Add to calendar", testId: "plan-calendar" },
+      el(WindowLink, { key: "a", href: "/e/123456/calendar.ics", primary: true, download: true }, "Apple Calendar"),
+      el(WindowLink, { key: "g", href: GOOGLE }, "Google Calendar"),
+    ),
+  );
+
+  it("is its own button beside the plan", () => {
+    expect(/<button[^>]*data-testid="plan-calendar"[^>]*>Add to calendar<\/button>/.test(html)).toBe(true);
   });
 
-  it("has the plan for your calendar in the same window: the file for Apple, Google's own form", async () => {
-    const { dialog, link } = await render({ fileUrl: "/e/123456/calendar.ics", googleUrl: GOOGLE });
-    expect(dialog.querySelector('[data-testid="share-calendar"]')!.textContent).toContain("Add to your calendar");
-    const apple = link("Apple Calendar")!;
-    expect(apple.getAttribute("href")).toBe("/e/123456/calendar.ics");
-    expect(apple.hasAttribute("download")).toBe(true);
-    const google = link("Google Calendar")!;
-    expect(google.getAttribute("href")).toBe(GOOGLE);
-    expect(google.getAttribute("target")).toBe("_blank");
-    expect(google.getAttribute("rel")).toBe("noopener noreferrer");
+  it("gives Apple the calendar file, saved from this page", () => {
+    const apple = /<a[^>]*href="\/e\/123456\/calendar\.ics"[^>]*>/.exec(html)![0];
+    expect(apple).toContain("download");
+    expect(apple).not.toContain("target=");
   });
 
-  it("offers only the file when there is no Google link, and nothing for a plan with no date", async () => {
-    const fileOnly = await render({ fileUrl: "/e/123456/calendar.ics", googleUrl: null });
-    expect(fileOnly.link("Apple Calendar")).toBeDefined();
-    expect(fileOnly.link("Google Calendar")).toBeUndefined();
-    await act(async () => root!.unmount());
-    root = undefined;
-    const none = await render(null);
-    expect(none.dialog.querySelector('[data-testid="share-calendar"]')).toBeNull();
+  it("opens Google's own form in a new tab without handing over this page", () => {
+    const google = /<a[^>]*href="https:\/\/calendar\.google\.com[^"]*"[^>]*>/.exec(html)![0];
+    expect(google).toContain('target="_blank" rel="noopener noreferrer"');
   });
 });
