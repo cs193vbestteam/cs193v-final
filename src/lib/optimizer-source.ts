@@ -24,6 +24,8 @@ import { scenarioFor } from "./scenario";
  * not on the map. It names only people who answered their assistant's question about rides,
  * which tells them they will be named, and returns nothing when nobody did. Where anyone starts
  * from stays in here: what comes out is names in cars.
+ * Each car also carries its driver's and riders' member ids, which every member of the plan
+ * already has: they are what lets a driver be given their own route later (events.ts).
  */
 export async function loadOptimizerInput(
   eventId: string,
@@ -79,7 +81,13 @@ export async function loadOptimizerInput(
   const people = ridePeople(members);
   const rides = (place: Destination["place"] | null) => {
     const planned = planRides(people, place ? { place, center } : undefined);
-    const named = relabel(planned, (id) => members[people.findIndex((p) => p.id === id)]?.name);
+    const at = (id: string) => people.findIndex((p) => p.id === id);
+    const named = relabel(planned, (id) => members[at(id)]?.name);
+    // Every person has a name, so the cars line up one to one with the planned ones.
+    named.cars.forEach((car, i) => {
+      car.driverId = ordered[at(planned.cars[i].driver)]?.userId;
+      car.riderIds = planned.cars[i].riders.map((id) => ordered[at(id)]?.userId ?? "");
+    });
     return hasRides(named) ? named : undefined;
   };
   return { input, members: everyone.length, ready: everyone.filter((m) => m.status.ready).length, rides };

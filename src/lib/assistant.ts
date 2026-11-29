@@ -754,7 +754,8 @@ const SEAT_WORDS: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, 
 const NO_ROOM =
   /\b(?:no (?:room|space|seats?)|can(?:'|’)?t (?:take|drive|fit|bring)|cannot (?:take|drive)|(?:car|it)(?:'|’)?s full|full car)\b/i;
 /** Said once when someone offers or asks for a ride without having been asked: the question itself says it otherwise. */
-export const RIDE_NAMED = " (The plan will show the group who is driving and who rides with whom, by name.)";
+export const RIDE_NAMED =
+  " (The plan will show the group who is driving and who rides with whom, by name, and a driver sees where to pick their riders up.)";
 
 /**
  * What the model's answer does to the person's record. When their opening message offered back
@@ -1333,7 +1334,8 @@ function askQuickPlaces(
  * depends on what is known of how they travel. Each version says that the plan names people,
  * because answering it is what puts a name in the plan.
  */
-const NAMED = " The plan shows the group who drives and who rides with whom.";
+const NAMED =
+  " The plan shows the group who drives and who rides with whom, and a driver sees where to pick their riders up.";
 export const RIDE_QUESTIONS = {
   /** Nothing known about how they travel. */
   full: ` One more thing: how are you getting there (walking, biking, driving, transit, Uber or Lyft)? If you're driving, how many people could you take; if not, would you take a ride from someone in the group?${NAMED}`,

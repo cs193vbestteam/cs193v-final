@@ -59,7 +59,7 @@ export function PlanOptions({ tiles, sentence }: { tiles: OptionTile[]; sentence
   if (tiles.length === 0) return null;
   return (
     <>
-      {/* Outlined: once there is a plan, the one filled button on the page is "Share with the group". */}
+      {/* One of the four buttons beside a settled plan (ResultCard.tsx): all outlined, all the same size. */}
       <button type="button" className="btn-ghost btn-sm mt-3 w-full" onClick={() => dialog.current?.showModal()}>
         {tiles.length === 1 ? "See the plan" : `See all ${tiles.length} options`}
       </button>

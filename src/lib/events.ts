@@ -20,6 +20,7 @@ import { myMatches, myTrip } from "./my-matches";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
 import type { Rides } from "./rides";
+import { appleMapsRoute, googleMapsRoute, unplacedRiders } from "./route-links";
 import { optimize } from "./optimizer";
 import type { StartTime } from "./optimizer-input";
 import { checkResult, type OptimizerResult } from "./optimizer-handoff";
@@ -864,6 +865,56 @@ export async function myPlanMatches(
   if (!place) return [];
   const trip = myTrip(constraints.prefs, constraints.startPoint, place, center);
   return [...myMatches(constraints.prefs, place, proposal.slot as StartTime), ...(trip ? [trip] : [])];
+}
+
+/**
+ * For the driver of a car in the plan's rides, and for nobody else: their route to the chosen
+ * place with each rider's starting point, as links that open in Apple Maps or Google Maps
+ * (route-links.ts). Null for a rider, for someone driving alone, and for a place not on the map.
+ *
+ * It follows the plan as it is stored and shown: the car is the one the result names this person
+ * as the driver of, with those riders in that order. Only where each of them starts is read
+ * afresh, and it goes to this one person: it is not part of the stored result, which the whole
+ * group reads. A result stored before cars carried ids gives no route until the plan is re-run.
+ */
+export async function myDriverRoute(
+  eventId: string,
+  userId: string,
+): Promise<{ apple: string; google: string; stops: string[]; unplaced: string[] } | null> {
+  const result = await getResult(eventId, userId); // also checks membership
+  if (!result?.proposal || result.status === "no_deal") return null;
+  const car = result.rides?.cars.find((c) => c.driverId === userId);
+  if (!car || car.riders.length === 0 || car.riderIds?.length !== car.riders.length) return null;
+  const { places, source } = await poolForEvent(eventId);
+  const place = places.find((p) => p.id === result.proposal!.restaurantId);
+  if (!place?.location) return null;
+
+  const startOf = async (id: string) => {
+    try {
+      const start = (await loadConstraints(eventId, id)).constraints.startPoint;
+      return start ? { lat: start.lat, lng: start.lng } : null;
+    } catch {
+      // Someone who has since left the plan: still named in the stored rides, with nowhere to be picked up.
+      return null;
+    }
+  };
+  const route = {
+    origin: await startOf(userId),
+    stops: await Promise.all(car.riders.map(async (name, i) => ({ name, at: await startOf(car.riderIds![i]) }))),
+  };
+  const to = {
+    name: place.name,
+    ...(place.address ? { address: place.address } : {}),
+    location: place.location,
+    // A place found through Google carries Google's own id.
+    ...(source === "places" ? { googlePlaceId: place.id } : {}),
+  };
+  return {
+    apple: appleMapsRoute(route, to),
+    google: googleMapsRoute(route, to),
+    stops: route.stops.map((s) => s.name),
+    unplaced: unplacedRiders(route),
+  };
 }
 
 export async function getResult(eventId: string, userId: string): Promise<StoredResult | null> {

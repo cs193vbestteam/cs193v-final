@@ -5,8 +5,10 @@ import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
-import { reserveInfo } from "@/lib/reserve";
+import { reserveInfo, telLink } from "@/lib/reserve";
+import { appleMapsRoute, googleMapsRoute } from "@/lib/route-links";
 import { describeRides } from "@/lib/rides";
+import { ActionWindow, WindowLink } from "./ActionWindow";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 import { directionsUrl } from "@/lib/share";
 
@@ -31,6 +33,7 @@ export function ResultCard({
   date,
   stale = null,
   mine = [],
+  route = null,
   lateJoiner = false,
   actions,
   rerun,
@@ -48,6 +51,11 @@ export function ResultCard({
    * (my-matches.ts). It is not part of the group's result and nobody else is sent it.
    */
   mine?: string[];
+  /**
+   * For the driver of a car only: their own route in Apple Maps and Google Maps, with where each
+   * rider starts (route-links.ts). Worked out for them alone on the server; nobody else is sent it.
+   */
+  route?: { apple: string; google: string; stops: string[]; unplaced: string[] } | null;
   /** The person reading is the one who joined after it was decided. */
   lateJoiner?: boolean;
   /** The buttons that act on the plan (share it, run it again); the page owns them. */
@@ -134,9 +142,26 @@ export function ResultCard({
 
   const reserve = showPlan ? reserveAt(r) : null;
   const address = showPlan && "address" in r ? r.address : undefined;
-  // The place's own map page is a button beside the plan; without one, directions by name stand in for it.
-  const hasMap = showPlan && !!r.mapsUrl && /^https:\/\//.test(r.mapsUrl);
-  const directions = showPlan && !stale && !hasMap;
+  // The plan's own place on the map.
+  const mapsLink = showPlan && r.mapsUrl && /^https:\/\//.test(r.mapsUrl) ? r.mapsUrl : null;
+  // Under the address on the plan itself: for a place with no map page, directions by name stand in for it.
+  const directionsByName = showPlan && !stale && !mapsLink;
+  // In the Route window, for anyone, from wherever they are: only for a place with an address to go to.
+  const destination =
+    showPlan && r.address
+      ? {
+          name: r.name,
+          address: r.address,
+          // A place found through Google carries Google's own id as its id.
+          ...(mapsLink && result.proposal ? { googlePlaceId: result.proposal.restaurantId } : {}),
+        }
+      : null;
+  const directions = destination
+    ? {
+        apple: appleMapsRoute({ origin: null, stops: [] }, destination),
+        google: googleMapsRoute({ origin: null, stops: [] }, destination),
+      }
+    : null;
   const said = showPlan && "offers" in r ? (r.offers ?? []) : [];
   // The first one starts the line, so it starts with a capital.
   const offers = said.map((o, i) => (i === 0 ? o.charAt(0).toUpperCase() + o.slice(1) : o));
@@ -192,10 +217,10 @@ export function ResultCard({
               ))}
             </dl>
             {/* Where to go, on the plan itself: nobody should have to open the other options to find it. */}
-            {(address || directions) && (
+            {(address || directionsByName) && (
               <p className="plan-hero-where" data-testid="plan-where">
                 {address && <span>{address}</span>}
-                {directions && (
+                {directionsByName && (
                   <a href={directionsUrl(r.name, address)} target="_blank" rel="noopener noreferrer" className="link">
                     Get directions<span className="sr-only"> (opens Google Maps in a new tab)</span>
                   </a>
@@ -208,7 +233,7 @@ export function ResultCard({
                 {offers.join(" · ")}
               </p>
             )}
-            {/* Booking is a button beside the plan; a place that takes no reservations says so here. */}
+            {/* Booking is the Reserve button beside the plan; a place that takes no reservations also says so here. */}
             {reserve?.status === "walk_in" && !stale && <ReserveLinks info={reserve} className="mt-3 max-w-2xl" />}
             {rideLines.length > 0 && !stale && (
               // Who drives whom, by name: the people in it answered their assistant's question about
@@ -268,20 +293,94 @@ export function ResultCard({
 
       {/* What to do with the plan: one filled button, the rest outlined. */}
       <div className="plan-hero-actions">
-        {actions}
-        {/* The plan's own place on the map, which is also where to reserve when it takes reservations. */}
-        {hasMap && !stale && (
-          <a
-            href={r.mapsUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="btn-ghost btn-sm mt-3 w-full"
-            data-testid="plan-maps"
-          >
-            Open in Google Maps{reserve?.status === "reservable" ? TO_RESERVE : ""}
-            <span className="sr-only"> (opens in a new tab)</span>
-          </a>
+        {/* Four buttons, one for each thing a person does with a plan: book a table, get there,
+            share it, see the other places. What a plan has to offer is inside each one's window. */}
+        {showPlan && !stale && reserve && (
+          <ActionWindow label="Reserve" testId="plan-reserve">
+            {reserve.status === "walk_in" ? (
+              <p>Walk-in only: Google says it takes no reservations.</p>
+            ) : (
+              <>
+                <p>
+                  {reserve.status === "reservable"
+                    ? `${r.name} takes reservations${reserve.people ? ` (table for ${reserve.people})` : ""}.`
+                    : `Google doesn't say whether ${r.name} takes reservations.`}
+                </p>
+                <div className="mt-3 grid gap-2">
+                  {reserve.status === "reservable" && reserve.maps && (
+                    // Where Google's own "Reserve a table" button is, when it has one.
+                    <WindowLink href={reserve.maps} primary>
+                      Open in Google Maps{TO_RESERVE}
+                    </WindowLink>
+                  )}
+                  {reserve.website && (
+                    <WindowLink href={reserve.website} primary={!(reserve.status === "reservable" && reserve.maps)}>
+                      Restaurant&apos;s website
+                    </WindowLink>
+                  )}
+                  {reserve.phone &&
+                    (telLink(reserve.phone) ? (
+                      <WindowLink href={telLink(reserve.phone)!}>Call {reserve.phone}</WindowLink>
+                    ) : (
+                      <p className="text-center">{reserve.phone}</p>
+                    ))}
+                </div>
+              </>
+            )}
+          </ActionWindow>
         )}
+        {showPlan && !stale && (route || directions || mapsLink) && (
+          <ActionWindow label="Route" testId="plan-route">
+            {route ? (
+              // For the driver of a car only (events.ts): their own drive. The links hold where their riders start.
+              <div data-testid="your-drive">
+                <ol className="list-inside list-decimal space-y-1">
+                  {route.stops.map((name) => (
+                    <li key={name}>
+                      Pick up {name}
+                      {route.unplaced.includes(name) && (
+                        <span className="text-ink-3"> (no starting point given: ask where to meet)</span>
+                      )}
+                    </li>
+                  ))}
+                  <li>
+                    {r.name}
+                    {result.proposal ? `, ${when(result.proposal.slot).split(" · ").pop()}` : ""}
+                  </li>
+                </ol>
+                <div className="mt-3 grid gap-2">
+                  <WindowLink href={route.apple} primary>
+                    Apple Maps
+                  </WindowLink>
+                  <WindowLink href={route.google}>Google Maps</WindowLink>
+                </div>
+                <p className="mt-3 text-center text-xs text-ink-3">
+                  Only you see this: it has where your riders start. Stops in Apple Maps need iOS 18.4 or later.
+                </p>
+              </div>
+            ) : (
+              <>
+                <p>Directions to {r.name}.</p>
+                <div className="mt-3 grid gap-2">
+                  {directions && (
+                    <>
+                      <WindowLink href={directions.apple} primary>
+                        Apple Maps
+                      </WindowLink>
+                      <WindowLink href={directions.google}>Google Maps</WindowLink>
+                    </>
+                  )}
+                  {!directions && mapsLink && (
+                    <WindowLink href={mapsLink} primary>
+                      Open in Google Maps
+                    </WindowLink>
+                  )}
+                </div>
+              </>
+            )}
+          </ActionWindow>
+        )}
+        {actions}
         <PlanOptions tiles={tiles} />
         {rerun && <div className="mt-3">{rerun}</div>}
       </div>
@@ -292,7 +391,7 @@ export function ResultCard({
             <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[0.75rem] uppercase tracking-wider text-ink-3 marker:hidden [&::-webkit-details-marker]:hidden">
               <span>
                 How it was decided: {(result.optionsScored ?? 0).toLocaleString("en-US")} options, {result.participants}{" "}
-                people, no model
+                people
               </span>
               <span aria-hidden className="transition-transform duration-300 group-open:rotate-180">
                 ↓
