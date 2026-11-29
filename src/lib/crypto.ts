@@ -1,4 +1,12 @@
-import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes } from "node:crypto";
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+  timingSafeEqual,
+} from "node:crypto";
 
 /**
  * Field-level encryption for everything users give us.
@@ -170,6 +178,26 @@ export function blindIndex(value: string, purpose: "email" | "ratelimit" | "invi
   return createHmac("sha256", derive(`blind-index/${purpose}`))
     .update(value.trim().toLowerCase())
     .digest("hex");
+}
+
+/**
+ * The key on a ticket's calendar address (ShareTicket's code): whoever holds the ticket may fetch
+ * the calendar file of that one result of that one plan, signed in or not. It is made from the
+ * plan and the moment the result was decided, so a re-run makes every earlier ticket's key
+ * useless, and it cannot be worked out from a plan code. 128 bits, base64url.
+ */
+export function ticketKey(planId: string, decidedAt: number): string {
+  return createHmac("sha256", derive("ticket/calendar"))
+    .update(`${planId}:${decidedAt}`)
+    .digest("base64url")
+    .slice(0, 22);
+}
+
+/** Whether `given` is that key. Compared in constant time; anything of another length is not. */
+export function isTicketKey(given: string, planId: string, decidedAt: number): boolean {
+  const want = Buffer.from(ticketKey(planId, decidedAt));
+  const got = Buffer.from(given);
+  return got.length === want.length && timingSafeEqual(got, want);
 }
 
 /** The email index as computed before per-purpose keys, so accounts not yet migrated can still log in. */
