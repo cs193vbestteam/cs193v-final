@@ -4,7 +4,15 @@ import { TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { createGuest, createUser } from "@/lib/auth";
 import { encryptJson, scope } from "@/lib/crypto";
 import { db, resetDbForTests } from "@/lib/db";
-import { createEvent, deleteAccount, getMyConstraints, getMyMessages, joinEvent, setReady } from "@/lib/events";
+import {
+  createEvent,
+  deleteAccount,
+  getMyConstraints,
+  getMyMessages,
+  joinEvent,
+  myMemory,
+  setReady,
+} from "@/lib/events";
 import type { ChatTurn } from "@/lib/extract";
 import { OPENING_MESSAGE } from "@/lib/extract-rules";
 import { MEMORY_ITEMS, parseMemory, type Remembered } from "@/lib/memory";
@@ -434,5 +442,63 @@ describe("from one plan to the next", () => {
     await deleteAccount(dana.id);
     expect(await getMemory(dana.id)).toBeNull();
     expect((await client.execute({ sql: "SELECT 1 FROM users WHERE id = ?", args: [dana.id] })).rows).toHaveLength(0);
+  });
+
+  // People who pressed "I'm done" before anything was remembered: their account has nothing written.
+  describe("for chats finished before this existed", () => {
+    /** As the database was then: the chat is finished and nothing has been kept. */
+    async function finishedBefore(userId: string, title: string, state: MemberState) {
+      const plan = await createEvent(userId, title);
+      await finish(plan.id, userId, state);
+      const client = await db();
+      await client.execute({ sql: "UPDATE users SET memory_enc = NULL WHERE id = ?", args: [userId] });
+      return plan;
+    }
+
+    it("reads the finished chat the first time it matters, for the account page and the next plan", async () => {
+      const dana = await makeUser("Dana");
+      await finishedBefore(dana.id, "Old dinner", finished());
+      expect(await getMemory(dana.id)).toBeNull();
+      expect(await myMemory(dana.id)).toEqual(KEPT);
+      // Kept from then on, not worked out again each time.
+      expect(await getMemory(dana.id)).toEqual(KEPT);
+
+      const eli = await makeUser("Eli");
+      await finishedBefore(eli.id, "Old dinner", finished());
+      const next = await createEvent(eli.id, "New dinner");
+      expect((await getMyMessages(next.id, eli.id))[0].content).toBe(`${OPENING_MESSAGE} ${recallQuestion(KEPT)}`);
+    });
+
+    it("takes nothing from a chat they are not done with", async () => {
+      const dana = await makeUser("Dana");
+      const plan = await finishedBefore(dana.id, "Old dinner", finished());
+      await setReady(plan.id, dana.id, false);
+      const client = await db();
+      await client.execute({ sql: "UPDATE users SET memory_enc = NULL WHERE id = ?", args: [dana.id] });
+      expect(await myMemory(dana.id)).toBeNull();
+    });
+
+    it("lets the chat finished last win", async () => {
+      const dana = await makeUser("Dana");
+      await finishedBefore(dana.id, "Older", finished());
+      const later = finished();
+      await finishedBefore(dana.id, "Newer", { ...later, prefs: { ...later.prefs, dietary: ["vegan"] } });
+      expect((await myMemory(dana.id))?.dietary).toEqual(["vegan"]);
+    });
+
+    it("does not bring back what they asked to be forgotten", async () => {
+      const dana = await makeUser("Dana");
+      await finishedBefore(dana.id, "Old dinner", finished());
+      expect(await myMemory(dana.id)).toEqual(KEPT);
+      await forgetMemory(dana.id, "all");
+      expect(await myMemory(dana.id)).toBeNull();
+      const next = await createEvent(dana.id, "New dinner");
+      expect((await getMyMessages(next.id, dana.id))[0].content).toBe(OPENING_MESSAGE);
+    });
+
+    it("remembers nothing for a guest", async () => {
+      const guest = await createGuest({ displayName: "Guest" });
+      expect(await myMemory(guest.id)).toBeNull();
+    });
   });
 });
