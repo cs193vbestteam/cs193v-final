@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { AddToCalendar } from "@/components/AddToCalendar";
 import { Avatar } from "@/components/Avatar";
 import { PlanDangerZone } from "@/components/DangerActions";
 import { AutoRefresh, CopyInvite, NegotiateButton, ShareMessage } from "@/components/GroupActions";
@@ -27,6 +28,7 @@ import {
 } from "@/lib/events";
 import { avatarFor, groupAvatars } from "@/lib/avatar";
 import { PlanAvatar } from "@/components/HeaderAvatar";
+import { googleCalendarUrl } from "@/lib/calendar";
 import { formatPlanDate, formatWhen } from "@/lib/plan-date";
 import { clockLabel } from "@/lib/constraints";
 import { ShareTicket } from "@/components/ShareTicket";
@@ -174,19 +176,37 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               ? { text: "Everyone is done.", href: "#plan", link: "Settle the plan" }
               : { text: `Waiting for ${creatorName} to settle the plan.` };
 
+  const googleCalendar =
+    shareResult && result?.proposal && chosen && event.date
+      ? googleCalendarUrl({
+          planId: event.id,
+          title: event.title,
+          date: event.date,
+          startTime: result.proposal.slot,
+          place: chosen.name,
+          ...("address" in chosen && chosen.address ? { address: chosen.address } : {}),
+          ...("mapsUrl" in chosen && chosen.mapsUrl ? { mapsUrl: chosen.mapsUrl } : {}),
+          url: planUrl,
+          decidedAt: result.decidedAt,
+        })
+      : null;
   // What the ticket shows is what the plan card shows to everyone: nothing of anyone's own answers.
   const share = shareResult && result?.proposal && chosen && (
-    <ShareTicket
-      message={shareResult}
-      ticket={{
-        title: event.title,
-        place: chosen.name,
-        date: event.date ? formatPlanDate(event.date) : "",
-        time: clockLabel(result.proposal.slot),
-        cost: `~$${chosen.pricePerPerson}/person`,
-        kind: ("kind" in chosen && chosen.kind) || chosen.cuisine || "restaurant",
-      }}
-    />
+    <>
+      <ShareTicket
+        message={shareResult}
+        ticket={{
+          title: event.title,
+          place: chosen.name,
+          date: event.date ? formatPlanDate(event.date) : "",
+          time: clockLabel(result.proposal.slot),
+          cost: `~$${chosen.pricePerPerson}/person`,
+          kind: ("kind" in chosen && chosen.kind) || chosen.cuisine || "restaurant",
+        }}
+      />
+      {/* The plan in the person's own calendar. Only for a plan with a date. */}
+      {event.date && <AddToCalendar fileUrl={`/e/${code}/calendar.ics`} googleUrl={googleCalendar} />}
+    </>
   );
   const rerun = (
     <NegotiateButton

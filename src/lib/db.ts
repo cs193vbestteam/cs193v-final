@@ -195,23 +195,29 @@ async function createSchema(backend: Backend) {
   }
 }
 
-let backend: Promise<Backend> | null = null;
+/**
+ * The one connection, kept on `globalThis` and not in this module. Under `next dev` a route
+ * handler is compiled apart from the pages and gets its own copy of every module, so a
+ * module-level variable gave it a second PGlite over the same folder: it never saw anything
+ * written after it opened (someone signed in on the page was a stranger to the route), and two
+ * writers on one PGlite folder can damage it. With Postgres it only cost a second pool.
+ */
+const shared = globalThis as typeof globalThis & { __settleBackend?: Promise<Backend> | null };
 
 function getBackend(): Promise<Backend> {
-  if (!backend) {
+  if (!shared.__settleBackend) {
     const url = process.env.DATABASE_URL;
-    backend = (async () => {
+    const backend = (shared.__settleBackend = (async () => {
       const b = isPostgresUrl(url) ? await connectPostgres(url!) : await connectPglite(url);
       await createSchema(b);
       return b;
-    })();
+    })());
     // Don't cache a failed connection; retry on the next request.
-    const attempt = backend;
-    attempt.catch(() => {
-      if (backend === attempt) backend = null;
+    backend.catch(() => {
+      if (shared.__settleBackend === backend) shared.__settleBackend = null;
     });
   }
-  return backend;
+  return shared.__settleBackend;
 }
 
 const client: Db = {
@@ -240,7 +246,7 @@ export function isUniqueViolation(err: unknown): boolean {
  * close it, for the tests that are about creating the schema.
  */
 export async function resetDbForTests({ fresh = false }: { fresh?: boolean } = {}) {
-  const old = backend;
+  const old = shared.__settleBackend;
   const open = old ? await old.catch(() => null) : null;
   if (open && !fresh) {
     const { rows } = await open.query("SELECT tablename FROM pg_tables WHERE schemaname = 'public'", []);
@@ -248,6 +254,6 @@ export async function resetDbForTests({ fresh = false }: { fresh?: boolean } = {
     if (tables) await open.exec(`TRUNCATE ${tables} RESTART IDENTITY CASCADE`);
     return;
   }
-  backend = null;
+  shared.__settleBackend = null;
   await open?.close();
 }
