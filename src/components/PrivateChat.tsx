@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { VoiceButton, withSpoken } from "./VoiceButton";
 import { sendMessageAction, setReadyAction } from "@/app/actions";
 import { MAX_MESSAGE_CHARS, MESSAGE_HINT_FROM } from "@/lib/chat-limits";
 import type { MissingField } from "@/lib/constraints";
@@ -77,6 +78,8 @@ export function PrivateChat({
   /** A question the person chose to answer out of turn. Cleared when they send. */
   const [picked, setPicked] = useState<AnswerStep["topic"] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the browser thinks it is hearing, shown in the empty box until the words are settled. */
+  const [hearing, setHearing] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -429,14 +432,23 @@ export function PrivateChat({
               value={text}
               onChange={(e) => setText(e.target.value)}
               placeholder={
-                changing && remembered
+                hearing ??
+                (changing && remembered
                   ? 'What changed? For example "I eat fish now"'
-                  : 'Try: "dinner after 7, around $30, vegetarian"'
+                  : 'Try: "dinner after 7, around $30, vegetarian"')
               }
               maxLength={MAX_MESSAGE_CHARS}
               aria-label="Message your assistant"
               aria-describedby={text.length >= MESSAGE_HINT_FROM ? "message-room" : undefined}
               autoComplete="off"
+            />
+            <VoiceButton
+              disabled={pending}
+              onError={setError}
+              onText={(final, interim) => {
+                if (final) setText((draft) => withSpoken(draft, final, MAX_MESSAGE_CHARS));
+                setHearing(interim ? `${interim}…` : null);
+              }}
             />
             <button className="prompt-send" disabled={pending || !text.trim()}>
               <span className="sr-only">Send</span>

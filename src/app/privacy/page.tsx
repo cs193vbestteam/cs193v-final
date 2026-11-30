@@ -126,6 +126,15 @@ export default function PrivacyPage() {
           />
         </Section>
 
+        <Section title="Speaking instead of typing">
+          <p>
+            The microphone button in the chat is optional. If you use it, your browser turns what you say into text: in
+            Chrome the sound goes to Google for that, in Safari to Apple. Settle never receives the sound. The text
+            appears in the message box and goes nowhere until you press send; from there it is handled like anything you
+            type.
+          </p>
+        </Section>
+
         <Section title="Places and starting points">
           <p>
             The area a plan&apos;s creator types in is sent to Google Places to find restaurants, letter by letter as

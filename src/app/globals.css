@@ -2546,6 +2546,41 @@ form:focus-within .plan-ticket {
   background: var(--color-line-strong);
   color: var(--color-ink-2);
 }
+.prompt-mic {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-ink-2);
+  transition:
+    color 0.25s ease,
+    background-color 0.25s ease;
+}
+.prompt-mic:hover:not(:disabled) {
+  color: var(--color-ink);
+  background: rgb(22 20 15 / 0.06);
+}
+.prompt-mic:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.prompt-mic[data-listening] {
+  color: var(--color-paper);
+  background: var(--color-seal);
+  animation: mic-live 1.4s ease-in-out infinite;
+}
+@keyframes mic-live {
+  50% {
+    box-shadow: 0 0 0 5px rgb(22 20 15 / 0.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-mic[data-listening] {
+    animation: none;
+  }
+}
 @keyframes send-off {
   to {
     transform: translateY(-140%);
