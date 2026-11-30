@@ -269,3 +269,26 @@ test("someone invited who signs up from the header still lands on the plan", asy
   await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/e\/invitedplan$/);
 });
+
+test("signed in, the wordmark still shows the first page, which leads back to your plans", async ({ browser }) => {
+  // Its own address, so this sign-up does not use up the allowance the other tests share.
+  const page = await (await browser.newContext({ extraHTTPHeaders: { "x-forwarded-for": "203.0.113.57" } })).newPage();
+  const erin = person("Erin", "", []);
+  await page.goto("/welcome");
+  await expect(page).toHaveURL(/\/$/);
+  await signUp(page, erin);
+  await expect(page.getByRole("heading", { name: /What are we/ })).toBeVisible();
+
+  await page.getByRole("link", { name: "Settle home" }).click();
+  await expect(page).toHaveURL(/\/welcome$/);
+  await expect(page.getByRole("heading", { name: /Your group chat is stuck/ })).toBeVisible();
+  // Nothing here asks someone who is signed in to sign up or log in.
+  await expect(page.getByRole("main").getByRole("link", { name: "Log in" })).toHaveCount(0);
+  await expect(page.getByRole("main").getByRole("link", { name: /Start a plan/ })).toHaveCount(0);
+
+  await page
+    .getByRole("link", { name: /Your plans/ })
+    .first()
+    .click();
+  await expect(page.getByRole("heading", { name: /What are we/ })).toBeVisible();
+});
