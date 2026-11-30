@@ -394,6 +394,34 @@ describe("ruleTurn: refusing 'whatever' and asking the follow-ups", () => {
     expect(t.update).toMatchObject({ budgetMax: 35, pending: null });
   });
 
+  it('takes "don\'t care" as an answer to the last question, and never asks it twice (#249)', () => {
+    const asked = mergeConstraints(start(essentials), {
+      pending: "concession",
+      probesAsked: ["cuisine", "concession"],
+    });
+    for (const shrug of ["dont care", "i dont care", "i don really care", "none"]) {
+      const t = ruleTurn(shrug, asked);
+      expect(t.update, shrug).toMatchObject({ pending: null });
+      expect(t.update.concessionOrder).toBeUndefined();
+      expect(t.reply).toBe(
+        `OK, none of them goes before the others. That's everything I need. Tell me anything else you care about, or hit "I'm done".`,
+      );
+    }
+    // One word that names an option is an answer, and the reply says how it was read.
+    const taste = ruleTurn("taste", asked);
+    expect(taste.update).toMatchObject({ concessionOrder: ["cuisine"], pending: null });
+    expect(taste.reply).toMatch(/^Got it: cuisine would give way first\./);
+    // Not understood: said once, and the question is closed, not repeated.
+    const lost = ruleTurn("banana", asked);
+    expect(lost.update).toMatchObject({ pending: null });
+    expect(lost.reply).toMatch(/^I couldn't tell which of those you meant/);
+    expect(lost.reply).not.toContain("Last one");
+    // Something else they tell us instead is recorded, and the question still stands.
+    const other = ruleTurn("actually $40 at most", asked);
+    expect(other.update.budgetMax).toBe(40);
+    expect(other.reply).toContain(PENDING_QUESTIONS.concession);
+  });
+
   it("asks cuisine, then the concession question, once the essentials are in: no trade-off questions (#48)", () => {
     let c = start(essentials);
     const t0 = ruleTurn("nothing", start({ ...essentials, dietaryConfirmed: false }));

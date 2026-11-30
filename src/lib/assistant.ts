@@ -684,7 +684,7 @@ function offTopicTurn(state: MemberState): AssistantTurn {
 /** Added to a reply that asks about budget, in the one other language the code can tell apart. */
 export const PRIVATE_NUMBER = " (Your number stays private.)";
 export const PRIVATE_NUMBER_ZH = "（这个数字只有你自己能看到。）";
-const PRIVATE_ALREADY = /stays? private|is private|只有你|保密/i;
+const PRIVATE_ALREADY = /stays? private|is private|nobody else will see|只有你|保密/i;
 const CANNOT_CHECK =
   /can(?:no|')t (?:be )?check|cannot (?:be )?check|not (?:be )?checked|unable to check|check with the (?:place|restaurant)|don'?t list allergens/i;
 
