@@ -58,7 +58,7 @@ test("a guest joins with the plan code, then keeps the plan by adding an email",
   await guest.getByLabel("Email").fill(`gus-${run}@e2e.test`);
   await guest.getByLabel("Password").fill(password());
   await guest.getByRole("button", { name: "Create account" }).click();
-  await expect(guest.getByText("Signed in as")).toBeVisible();
+  await expect(guest.getByText("Here as a guest:")).toHaveCount(0);
   await expect(guest.getByRole("button", { name: "Log out" })).toBeVisible();
   await expect(guest.getByLabel("Plan name")).toBeVisible();
   await expect(guest.getByRole("link", { name: /Guest dinner/ })).toBeVisible();
@@ -82,9 +82,7 @@ test("a guest deletes what they left, with no password to give", async ({ browse
   await guest.getByRole("button", { name: "Continue as a guest" }).click();
   await guest.waitForURL(`**/e/${code}`);
 
-  // A guest has no "Log out": "Leave" in the header is the way out.
-  await guest.getByRole("link", { name: "Leave", exact: true }).click();
-  await expect(guest).toHaveURL(/\/account#leave$/);
+  await guest.getByRole("link", { name: "Account", exact: true }).click();
   await guest.getByRole("button", { name: "Delete my account…" }).click();
   await expect(guest.getByLabel("Confirm with your password")).toHaveCount(0);
   await guest.getByRole("button", { name: "Delete account permanently" }).click();

@@ -71,25 +71,21 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Wordmark />
             {user ? (
               <form action={logoutAction} className="flex items-center gap-4">
-                <span className="hidden text-sm text-ink-2 sm:inline">
-                  {user.guest ? "Here as a guest:" : "Signed in as"}{" "}
-                  <span className="font-medium text-ink">{user.displayName}</span>
-                </span>
+                {/* Someone signed in knows who they are; a guest is told they are one, since it limits what they can do. */}
+                {user.guest && (
+                  <span className="hidden text-sm text-ink-2 sm:inline">
+                    Here as a guest: <span className="font-medium text-ink">{user.displayName}</span>
+                  </span>
+                )}
                 <Link href="/account" className="flex items-center gap-2 text-sm text-ink-2">
                   <HeaderAvatar name={avatarFor(user.id)} />
                   <span className="link">Account</span>
                 </Link>
-                {/* A guest has nothing to log back in with, so logging out would strand what they said:
-                    they keep it by adding an email, or leave by deleting it, which the account page confirms. */}
+                {/* A guest has nothing to log back in with, so logging out would strand what they said. */}
                 {user.guest ? (
-                  <>
-                    <Link href="/signup" className="btn-ghost btn-sm">
-                      Save account
-                    </Link>
-                    <Link href="/account#leave" className="link text-sm text-ink-2">
-                      Leave
-                    </Link>
-                  </>
+                  <Link href="/signup" className="btn-ghost btn-sm">
+                    Save account
+                  </Link>
                 ) : (
                   <button className="btn-ghost btn-sm">Log out</button>
                 )}
