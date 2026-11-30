@@ -13,6 +13,7 @@ import {
   startNote,
   whichNumber,
   withoutAnsweredDiet,
+  sameNameRetyped,
 } from "@/lib/assistant";
 import { RUBRIC, TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { FAR_SCORE, NEAR_SCORE, compactScores, matchCuisine } from "@/lib/cuisine-table";
@@ -618,6 +619,32 @@ describe("kinds of place: words in, the fixed list out", () => {
 });
 
 describe("restaurants named by the person", () => {
+  it("keeps one place when a misspelt name is typed again correctly (#262)", () => {
+    const first = apply(state(), out({ wantedRestaurants: ["Chef Zhao Kitch"] }));
+    const r = apply(first.state, out({ wantedRestaurants: ["Chef Zhao Kitchen"] }));
+    expect(r.state.prefs.wantedRestaurants).toEqual([{ name: "Chef Zhao Kitchen", id: null }]);
+    // A letter put right, and a place they changed their mind about, the same way.
+    const typo = apply(
+      apply(state(), out({ wantedRestaurants: ["Zarens Kitchen"] })).state,
+      out({ excludedRestaurants: ["Zareens Kitchen"] }),
+    );
+    expect(typo.state.prefs.wantedRestaurants).toEqual([]);
+    expect(typo.state.prefs.excludedRestaurants).toEqual([{ name: "Zareens Kitchen", id: null }]);
+  });
+
+  it("keeps two places whose names differ by a word, or that are both among the plan's places", () => {
+    const two = apply(
+      apply(state(), out({ wantedRestaurants: ["Thai Basil"] })).state,
+      out({ wantedRestaurants: ["Thai Basil Kitchen"] }),
+    );
+    expect(two.state.prefs.wantedRestaurants?.map((r) => r.name)).toEqual(["Thai Basil", "Thai Basil Kitchen"]);
+    expect(sameNameRetyped("Sushi 1", "Sushi 2")).toBe(false);
+    expect(sameNameRetyped("Pho Ha", "Pho Hoa")).toBe(false);
+    expect(sameNameRetyped("Evvia Estiatorio", "Evia Estiatorio")).toBe(true);
+    expect(sameNameRetyped("Café Venetia", "cafe venetia")).toBe(true);
+    expect(sameNameRetyped("Zareens", "Zareen's")).toBe(true);
+  });
+
   it("matches a typed name to a candidate without caring about case, accents or punctuation", () => {
     expect(matchRestaurant("ramen nagi", POOL)).toBe("place-ramen");
     expect(matchRestaurant("  RAMEN   NAGI! ", POOL)).toBe("place-ramen");

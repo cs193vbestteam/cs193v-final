@@ -424,6 +424,41 @@ const keyOf = (r: NamedRestaurant) => r.id ?? `name:${r.name.toLowerCase()}`;
 const without = (list: readonly NamedRestaurant[] | undefined, keys: Set<string>) =>
   (list ?? []).filter((r) => !keys.has(keyOf(r)));
 
+/** How many letters to add, drop or change to turn one text into the other, counted up to `max` + 1. */
+function typos(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Whether a newly typed name is an earlier one typed again, correctly: "chef zhao kitch", then
+ * "chef zhao kitchen" (#262). Kept tight, because two real places often differ by a word: the
+ * names must have the same number of words, and either one finishes a word the other cut short
+ * or, in a name of some length, they differ by a letter (two in a long one). "Thai Basil" and
+ * "Thai Basil Kitchen" stay two.
+ */
+export function sameNameRetyped(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)];
+  // "Zareens" and "Zareen's": the same letters, with or without the apostrophe.
+  if (x === y || x.replace(/ /g, "") === y.replace(/ /g, "")) return true;
+  if (Math.min(x.length, y.length) < 5 || x.split(" ").length !== y.split(" ").length) return false;
+  // A number is never a slip of the hand: "Sushi 1" and "Sushi 2" are two places.
+  const digits = (t: string) => t.replace(/\D+/g, " ").trim();
+  if (digits(x) !== digits(y)) return false;
+  if (x.startsWith(y) || y.startsWith(x)) return true;
+  // Short names are too close to each other for this ("Pho Ha", "Pho Hoa").
+  if (Math.min(x.length, y.length) < 8) return false;
+  const allowed = Math.min(x.length, y.length) >= 12 ? 2 : 1;
+  return typos(x, y, allowed) <= allowed;
+}
+
 const BARE_NUMBER = /^\W*\$?\s*(\d{1,4})\s*(dollars?|bucks|usd|min|mins|minutes?|m)?\W*$/i;
 
 /**
@@ -1056,8 +1091,13 @@ function applyOutput(
       (r) => !wantedNew.some((w) => keyOf(w) === keyOf(r)),
     );
     const touched = new Set([...wantedNew, ...excludedNew].map(keyOf));
-    const wanted = [...without(prefs.wantedRestaurants, touched), ...wantedNew].slice(-LIMITS.namedRestaurants);
-    const excluded = [...without(prefs.excludedRestaurants, touched), ...excludedNew].slice(-LIMITS.namedRestaurants);
+    // A name that found no place, typed again with a letter put right, is the same wish: the
+    // earlier spelling goes, instead of staying beside its correction as a second place (#262).
+    const retyped = (old: NamedRestaurant) =>
+      old.id === null && [...wantedNew, ...excludedNew].some((r) => sameNameRetyped(old.name, r.name));
+    const kept = (list: readonly NamedRestaurant[] | undefined) => without(list, touched).filter((r) => !retyped(r));
+    const wanted = [...kept(prefs.wantedRestaurants), ...wantedNew].slice(-LIMITS.namedRestaurants);
+    const excluded = [...kept(prefs.excludedRestaurants), ...excludedNew].slice(-LIMITS.namedRestaurants);
     const next = { ...prefs, wantedRestaurants: wanted, excludedRestaurants: excluded };
     const checked = PersonPreferencesSchema.safeParse(next);
     if (checked.success) prefs = checked.data;
