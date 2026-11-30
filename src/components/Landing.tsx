@@ -3,6 +3,7 @@ import { Fragment } from "react";
 import { CountUp, DotGrid } from "./Effects";
 import { HeroDemo } from "./HeroDemo";
 import { LandingMotion } from "./LandingMotion";
+import { TicketPicture } from "./ShareTicket";
 
 /** What people say in the group chat when they mean something else. */
 const EXCUSES = ["whatever works", "I'm easy", "anything's fine", "up to you", "I don't mind", "you pick"];
@@ -21,6 +22,17 @@ const SCORES = [
   [1, 2, 3, 2, 2],
   [0, 1, 2, 2, 1],
 ];
+/** Step three's ticket: an example plan, drawn by the code that draws a real one. */
+const SAMPLE_TICKET = {
+  title: "Saturday dinner",
+  place: "Olive Tree Mezze",
+  address: "418 Alder St",
+  date: "Sat, Dec 5",
+  time: "7:00 PM",
+  cost: "~$27/person",
+  kind: "Mezze",
+  calendar: true,
+};
 const SCORE_TIMES = ["5:30", "6:00", "7:00", "7:30", "8:00"];
 const SCORE_PLACES = ["Kiku", "Olive Tree", "Luca's", "Bao Bar"];
 
@@ -108,31 +120,13 @@ const STEPS = [
     body: "The plan is the one the fewest people would have to miss, and among those the one that suits the group best, with up to five more places. The group gets the answer and nothing else.",
     scene: (
       <div className="scene-result">
-        <div className="plan-ticket plan-ticket-paper">
-          <div className="plan-ticket-main">
-            <p className="plan-ticket-eyebrow">Settle · the plan</p>
-            <p className="plan-ticket-title">Olive Tree Mezze</p>
-            <dl className="plan-ticket-facts">
-              <div>
-                <dt>When</dt>
-                <dd>Sat 7:00 PM</dd>
-              </div>
-              <div>
-                <dt>Each</dt>
-                <dd>About $27</dd>
-              </div>
-            </dl>
-          </div>
-          <div className="plan-ticket-stub">
-            <p className="plan-ticket-eyebrow">Can come</p>
-            <p className="plan-ticket-count">4/4</p>
-            <p className="plan-ticket-eyebrow">everyone</p>
-          </div>
+        {/* LandingMotion finds these two by class: the best cell of step two flies here and becomes the ticket. */}
+        <div className="ticket-picture w-full">
+          <TicketPicture ticket={SAMPLE_TICKET} className="block h-auto w-full rounded-xl" />
         </div>
-        <ul className="mt-6 space-y-1.5 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-paper/65">
-          <li>also fits · Kiku Izakaya</li>
-          <li>also fits · Luca&apos;s Kitchen</li>
-        </ul>
+        <p className="ticket-note mt-5 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-paper/65">
+          Everyone can come · 5 more options
+        </p>
       </div>
     ),
   },

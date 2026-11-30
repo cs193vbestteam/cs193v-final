@@ -124,8 +124,8 @@ export function LandingMotion() {
       const copies = q(".stack-copy");
       const scenes = q(".stack-scene");
       const best = q(".score-cell[data-best]")[0];
-      const ticket = q(".scene-result .plan-ticket")[0];
-      const rest = q(".scene-result ul")[0];
+      const ticket = q(".scene-result .ticket-picture")[0];
+      const rest = q(".scene-result .ticket-note")[0];
       const chip = q(".flight-chip")[0];
       const said = gsap
         .timeline({ paused: true })
@@ -213,7 +213,7 @@ export function LandingMotion() {
            picture then plays once by itself. */
         const landed = gsap.timeline({ paused: true });
         if (ticket) landed.from(ticket, { opacity: 0, scale: 0.94, y: 12, duration: 0.7, ease: ARRIVE.ease }, 0.15);
-        if (rest) landed.from(rest.children, { opacity: 0, y: 8, duration: 0.5, ease: ARRIVE.ease, stagger: 0.12 });
+        if (rest) landed.from(rest, { opacity: 0, y: 8, duration: 0.5, ease: ARRIVE.ease });
         const plays = [said, scored, landed];
         cards.forEach((card, i) => {
           gsap.set(card, { opacity: 0, y: ARRIVE.y });
