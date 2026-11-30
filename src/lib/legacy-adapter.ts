@@ -237,8 +237,11 @@ export function applyLegacyUpdate(state: MemberState, update: ConstraintsUpdate)
   else delete prefs.cuisine;
 
   if (update.concessionOrder) {
-    // They said what gives way first; what matters most is the other end of that list.
-    prefs.priority = [...after.concessionOrder!].reverse() as PriorityDim[];
+    // They said what gives way first; what matters most is the other end of that list. What
+    // they did not name gives way after everything they did: "the cuisine" alone used to come
+    // out as the cuisine mattering most, the opposite of what was said.
+    const named = after.concessionOrder!;
+    prefs.priority = [...SOFT_DIMS.filter((d) => !named.includes(d)), ...[...named].reverse()] as PriorityDim[];
   } else if (update.weights) {
     const top = [...SOFT_DIMS].sort((a, b) => after.weights[b] - after.weights[a])[0];
     if (after.weights[top] > DEFAULT_WEIGHTS[top])
