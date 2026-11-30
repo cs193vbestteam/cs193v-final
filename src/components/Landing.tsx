@@ -163,7 +163,8 @@ const KEPT_SAFE = [
 const d = (s: number) => ({ "--d": `${s}s` }) as React.CSSProperties;
 const w = (i: number) => ({ "--i": i }) as React.CSSProperties;
 
-export function Landing() {
+/** `signedIn`: the page as someone with a session sees it (/welcome), where the ways in become the way to their plans. */
+export function Landing({ signedIn = false }: { signedIn?: boolean }) {
   return (
     <div className="pb-8">
       <LandingMotion />
@@ -205,20 +206,31 @@ export function Landing() {
               through it.
             </p>
             <div className="rise mt-8 flex flex-wrap items-center gap-3" style={d(0.3)}>
-              <Link href="/signup" className="btn btn-lg" data-magnet>
-                Start a plan
-                <Arrow />
-              </Link>
-              <Link href="/login" className="btn-ghost btn-lg">
-                Log in
-              </Link>
+              {signedIn ? (
+                <Link href="/" className="btn btn-lg" data-magnet>
+                  Your plans
+                  <Arrow />
+                </Link>
+              ) : (
+                <>
+                  <Link href="/signup" className="btn btn-lg" data-magnet>
+                    Start a plan
+                    <Arrow />
+                  </Link>
+                  <Link href="/login" className="btn-ghost btn-lg">
+                    Log in
+                  </Link>
+                </>
+              )}
             </div>
-            <p className="rise mt-4 text-sm text-ink-2" style={d(0.35)}>
-              Got a plan code from a friend?{" "}
-              <Link href="/guest" className="link text-ink">
-                Continue as a guest
-              </Link>
-            </p>
+            {!signedIn && (
+              <p className="rise mt-4 text-sm text-ink-2" style={d(0.35)}>
+                Got a plan code from a friend?{" "}
+                <Link href="/guest" className="link text-ink">
+                  Continue as a guest
+                </Link>
+              </p>
+            )}
             <dl
               className="rise mt-10 grid max-w-md grid-cols-3 border-t border-line pt-4 font-mono text-[0.75rem] uppercase tracking-[0.12em] text-ink-3"
               style={d(0.4)}
@@ -407,13 +419,22 @@ export function Landing() {
           First version: picking a restaurant and a time for a meal. Trips, roommates and chores come next.
         </p>
         <div data-arrive-item className="mt-8 flex justify-center gap-3">
-          <Link href="/signup" className="btn btn-lg">
-            Start a plan
-            <Arrow />
-          </Link>
-          <Link href="/login" className="btn-ghost btn-lg">
-            Log in
-          </Link>
+          {signedIn ? (
+            <Link href="/" className="btn btn-lg">
+              Your plans
+              <Arrow />
+            </Link>
+          ) : (
+            <>
+              <Link href="/signup" className="btn btn-lg">
+                Start a plan
+                <Arrow />
+              </Link>
+              <Link href="/login" className="btn-ghost btn-lg">
+                Log in
+              </Link>
+            </>
+          )}
         </div>
       </section>
     </div>

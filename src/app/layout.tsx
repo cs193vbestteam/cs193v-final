@@ -68,7 +68,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <header className="sticky top-0 z-40 border-b border-line/0 bg-paper/70 backdrop-blur-md">
           <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-4 sm:px-8">
-            <Wordmark />
+            <Wordmark signedIn={!!user} />
             {user ? (
               <form action={logoutAction} className="flex items-center gap-4">
                 {/* Someone signed in knows who they are; a guest is told they are one, since it limits what they can do. */}

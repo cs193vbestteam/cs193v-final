@@ -1,9 +1,16 @@
 import Link from "next/link";
 
-/** The Settle wordmark: a serif italic with the seal-coloured full stop. */
-export function Wordmark({ className = "" }: { className?: string }) {
+/**
+ * The Settle wordmark: a serif italic with the seal-coloured full stop. It leads to the first
+ * page; for someone signed in, "/" is their plans, so theirs leads to /welcome.
+ */
+export function Wordmark({ className = "", signedIn = false }: { className?: string; signedIn?: boolean }) {
   return (
-    <Link href="/" aria-label="Settle home" className={`group inline-flex items-baseline gap-0.5 ${className}`}>
+    <Link
+      href={signedIn ? "/welcome" : "/"}
+      aria-label="Settle home"
+      className={`group inline-flex items-baseline gap-0.5 ${className}`}
+    >
       <span className="font-serif text-[1.65rem] italic leading-none tracking-tight text-ink">Settle</span>
       <span
         aria-hidden
