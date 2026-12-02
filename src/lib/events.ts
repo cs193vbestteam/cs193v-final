@@ -27,6 +27,7 @@ import type { StartTime } from "./optimizer-input";
 import { checkResult, type OptimizerResult } from "./optimizer-handoff";
 import { loadOptimizerInput } from "./optimizer-source";
 import { planDateSchema, todayPacific } from "./plan-date";
+import type { PickedPlace, SeedCause } from "./places";
 import { poolForEvent, summarizePlaces, type PlaceSummary, type PoolSource } from "./pool";
 import { newPoolMeta } from "./pool-extend";
 import { refreshPool } from "./pool-refresh";
@@ -45,6 +46,16 @@ type OptimizerNoPlan = Extract<OptimizerResult, { restaurantId: null }>["reason"
 export class AccessError extends Error {}
 /** Too many requests; the message is safe to show. */
 export class RateLimitError extends AccessError {}
+/** A plan's location gave no places to choose from; the message is safe to show. */
+export class LocationError extends AccessError {}
+
+function unsearchable(where: string, cause: SeedCause): string {
+  if (cause === "not-found")
+    return `We couldn't find "${where}" on the map. Try a neighbourhood and a city, like "Japantown, San Francisco".`;
+  if (cause === "too-few")
+    return `We found too few restaurants near "${where}" that are open on that date. Try a nearby area or another day.`;
+  return "We couldn't look up restaurants just now. Please try again in a minute.";
+}
 
 export type EventSummary = {
   id: string;
@@ -353,6 +364,8 @@ export async function createEvent(
   maxMembers: number = DEFAULT_PLAN_SIZE,
   /** Minutes until the plan works itself out from whoever is done. 0: the creator starts it. */
   decideAfterMinutes: number = 0,
+  /** The suggestion picked for `location` in the form, if one was. places.ts checks its values before use. */
+  picked: PickedPlace | null = null,
 ): Promise<EventSummary> {
   const client = await db();
   const scenario = scenarioFor(ScenarioIdSchema.parse(scenarioId));
@@ -368,7 +381,13 @@ export async function createEvent(
       `You've created ${LIMITS.createPlanPerUser.max} plans today. You can create another ${waitText(quota.retryAfterMs)}.`,
     );
   }
-  const pool = await scenario.resolvePool(where, day);
+  const pool = await scenario.resolvePool(where, day, where ? picked : null);
+  // The seed is made-up places on the Stanford campus. A plan "near Japantown, San Francisco"
+  // that fell back to it was decided by Stanford without a word: refuse it and say why instead.
+  if (pool.source === "seed" && where && pool.cause !== "no-key") {
+    console.info(`Plan not created: no places for its location (${pool.reason})`);
+    throw new LocationError(unsearchable(where, pool.cause));
+  }
   const now = Date.now();
   const restaurants = pool.source === "seed" ? null : pool.restaurants;
   const event: EventSummary = {

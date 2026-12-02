@@ -54,6 +54,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
             sizes={Array.from({ length: MAX_PLAN_SIZE - MIN_PLAN_SIZE + 1 }, (_, i) => MIN_PLAN_SIZE + i)}
             defaultSize={DEFAULT_PLAN_SIZE}
             realPlaces={realPlaces}
+            suggest={!!process.env.GOOGLE_PLACES_API_KEY?.trim()}
           />
         )}
       </section>
