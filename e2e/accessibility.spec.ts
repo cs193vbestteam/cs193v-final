@@ -69,7 +69,7 @@ test("the plan form has visible labels, the plan page is named after the plan, a
 
   // Nothing a person reads is smaller than 12px, and nothing they press is shorter than 24px. Measured
   // once things have settled: a box caught mid-entrance is drawn scaled down a little, and was
-  // sometimes read as 23.5px.
+  // sometimes read as just under 24px on CI.
   await page.evaluate(() =>
     Promise.all(
       document
