@@ -58,6 +58,16 @@ export const LIMITS = {
    * app inside Google's free monthly allowance for photos. Past it, the list shows no photos.
    */
   photosPerApp: { max: 1000, windowMs: 30 * DAY },
+  /**
+   * Times one person's trips to a plan's places are asked of Google (routes.ts). An answer is kept
+   * for hours, so this only matters for someone who keeps changing where they start.
+   */
+  routesPerUser: { max: 30, windowMs: HOUR },
+  /**
+   * Route lookups the whole app makes in 30 days: up to six places each, so about 9,000 billed
+   * elements, inside Google's free monthly allowance. Past it, trip times are not shown.
+   */
+  routesPerApp: { max: 1500, windowMs: 30 * DAY },
 } satisfies Record<string, Limit>;
 
 /**
@@ -76,6 +86,8 @@ export const rateKey = {
   running: (eventId: string) => `running:${anon(eventId)}`,
   photos: (userId: string) => `photos:${anon(userId)}`,
   photosApp: () => "photos:app",
+  routes: (userId: string) => `routes:${anon(userId)}`,
+  routesApp: () => "routes:app",
   loginEmail: (email: string) => `login-email:${blindIndex(email, "ratelimit")}`,
   loginIp: (ip: string) => `login-ip:${blindIndex(ip, "ratelimit")}`,
   signupIp: (ip: string) => `signup-ip:${blindIndex(ip, "ratelimit")}`,

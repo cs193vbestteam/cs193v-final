@@ -17,7 +17,6 @@ export type OptionTile = {
   when?: string;
   cuisine: string;
   pricePerPerson: number;
-  travelMin?: number;
   /** The viewer's own trip there, how far and how long. Theirs alone: worked out for them on the server. */
   trip?: Trip;
   /** A few of the place's photos on Google. */
@@ -361,13 +360,11 @@ export function PlanOptions({
                     {/* One fact to a chip, so the eye can run down a column of times or of costs. */}
                     <ul className="mt-2 flex flex-wrap gap-1.5">
                       {t.when && <li className="option-fact">{t.when.split(" · ").pop()}</li>}
-                      {t.trip ? (
-                        // This viewer's own trip: nobody else is sent it.
+                      {t.trip && (
+                        // This viewer's own trip, as Google gives it: nobody else is sent it.
                         <li className="option-fact">
                           {tripMiles(t.trip)} · {tripTime(t.trip)}
                         </li>
-                      ) : (
-                        t.travelMin !== undefined && <li className="option-fact">{t.travelMin} min away</li>
                       )}
                       <li className="option-fact">~${t.pricePerPerson}/person</li>
                       <li className="option-fact">
