@@ -108,15 +108,15 @@ describe("the viewer's own trip", () => {
     ({ version: 1, travel: { maxMin, mode: "walk", strength: "must" } }) as PersonPreferences;
 
   it("is said from their own start by their own way of travelling", () => {
-    expect(myTrip(walker(40), quad, place, centre)).toMatch(/^about \d+ min on foot from Main Quad$/);
+    expect(myTrip(walker(40), quad, place, centre)).toMatch(/^\d+ min on foot$/);
   });
 
-  it("is measured from the plan's location when they gave no start, and says so", () => {
-    expect(myTrip(walker(40), null, place, centre)).toMatch(/on foot from the plan's location$/);
+  it("is measured from the plan's location when they gave no start", () => {
+    expect(myTrip(walker(40), null, place, centre)).toMatch(/^\d+ min on foot$/);
   });
 
   it("is said even when it is over what they asked, and left out when they said nothing about travel", () => {
-    expect(myTrip(walker(10), quad, place, centre)).toMatch(/on foot from Main Quad \(over the 10 you asked for\)$/);
+    expect(myTrip(walker(10), quad, place, centre)).toBe(myTrip(walker(40), quad, place, centre));
     expect(myTrip({ version: 1 } as PersonPreferences, null, place, centre)).toBeNull();
     expect(myTrip(walker(40), quad, { travelMin: 5 }, centre)).toBeNull();
   });

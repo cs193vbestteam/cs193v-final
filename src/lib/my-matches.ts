@@ -44,11 +44,11 @@ export function myMatches(prefs: PersonPreferences, place: Place, startTime: Sta
 }
 
 /**
- * How long the trip to the chosen place is for this person: from their own start point by their
- * own way of travelling, the same figure the optimizer used. Said only when they told us
- * something about travel and the place can be measured to. Unlike the list above, it is said
- * even when it is over what they asked: a limit is weighed, not guaranteed, and a person who
- * gave one should see what they got rather than find out on the way there.
+ * How long the trip to the chosen place is for this person, as the plan's "Time to get there"
+ * fact: from their own start point by their own way of travelling, the same figure the optimizer
+ * used. Said only when they told us something about travel and the place can be measured to. It
+ * is said even when it is over what they asked: a limit is weighed, not guaranteed, and a person
+ * who gave one should see what they got rather than find out on the way there.
  */
 export function myTrip(
   prefs: PersonPreferences,
@@ -59,8 +59,5 @@ export function myTrip(
   if (!prefs.travel && !startPoint) return null;
   if (!place.location || !(startPoint ?? center)) return null;
   const minutes = personTravelMin(prefs, startPoint, place, center);
-  const limit = prefs.travel?.maxMin ?? prefs.travel?.idealMin;
-  const how = MODE_WORDS[prefs.travel?.mode ?? "drive"];
-  const over = limit !== undefined && minutes > limit ? ` (over the ${limit} you asked for)` : "";
-  return `about ${minutes} min ${how} from ${startPoint ? startPoint.label : "the plan's location"}${over}`;
+  return `${minutes} min ${MODE_WORDS[prefs.travel?.mode ?? "drive"]}`;
 }

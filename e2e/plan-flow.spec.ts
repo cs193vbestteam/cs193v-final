@@ -186,8 +186,8 @@ test("two people plan a meal without seeing each other's limits", async ({ brows
 
   await test.step("with two people, only the outcome is shown: any count would be the other person's answer", async () => {
     for (const page of [alex, blake]) {
-      // The optimizer decided it: how many options it scored, and nothing about either person.
-      await expect(page.getByText(/How it was decided: \d+ options, 2 people$/)).toBeVisible();
+      // The optimizer decided it: the plan says nothing about how, and nothing about either person.
+      await expect(page.getByText(/How it was decided/)).toHaveCount(0);
       await expect(page.getByText("How they decided")).toHaveCount(0);
       const text = await page.locator("body").innerText();
       expect(text).not.toMatch(/reject|reluctant|Round \d|Works for \d of|cannot come/i);
