@@ -52,7 +52,7 @@ function LikeButton({
   const icon = useRef<SVGSVGElement>(null);
   const press = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (motionOk()) {
-      // A like pops the button and gives the thumb a nod; taking it back only dips the button.
+      // A like pops the button and makes the heart beat; taking it back only dips the button.
       e.currentTarget.animate(
         liked
           ? [{ transform: "scale(1)" }, { transform: "scale(0.9)" }, { transform: "scale(1)" }]
@@ -67,10 +67,10 @@ function LikeButton({
       if (!liked)
         icon.current?.animate(
           [
-            { transform: "rotate(0) translateY(0)" },
-            { transform: "rotate(-18deg) translateY(-3px) scale(1.15)", offset: 0.45 },
-            { transform: "rotate(6deg) translateY(0) scale(1)", offset: 0.75 },
-            { transform: "rotate(0) translateY(0)" },
+            { transform: "scale(1)" },
+            { transform: "scale(1.35)", offset: 0.3 },
+            { transform: "scale(0.9)", offset: 0.6 },
+            { transform: "scale(1)" },
           ],
           { duration: 520, easing: "ease-out" },
         );
@@ -90,16 +90,15 @@ function LikeButton({
         ref={icon}
         aria-hidden
         viewBox="0 0 24 24"
-        className="h-4 w-4 origin-[30%_80%]"
+        className="h-4 w-4"
         fill={liked ? "currentColor" : "none"}
         stroke="currentColor"
         strokeWidth="2"
         strokeLinecap="round"
         strokeLinejoin="round"
       >
-        {/* A thumb up: the cuff on the left, the hand and raised thumb on the right. */}
-        <path d="M7 10v12" />
-        <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
+        {/* A heart. */}
+        <path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z" />
       </svg>
       {count}
     </button>
