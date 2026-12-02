@@ -1,8 +1,9 @@
 "use client";
 
-import { useOptimistic, useRef, useState, useTransition } from "react";
+import { useLayoutEffect, useOptimistic, useRef, useState, useTransition } from "react";
 import { voteOptionAction } from "@/app/actions";
 import { byVotes, nextVote, NO_VOTES, withVote, type OptionVotes, type Vote } from "@/lib/option-votes";
+import { MOTION_OK } from "@/lib/motion";
 import type { ReserveInfo } from "@/lib/reserve";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 
@@ -27,6 +28,10 @@ export type OptionTile = {
 /** What the list needs to let this viewer vote: which plan, and the counts and their own votes now. */
 export type Voting = { eventId: string; inviteCode: string; votes: OptionVotes };
 
+const motionOk = () => typeof window !== "undefined" && window.matchMedia(MOTION_OK).matches;
+/** The site's settling ease (--ease-out-expo in globals.css). */
+const EASE_OUT = "cubic-bezier(0.16, 1, 0.3, 1)";
+
 /**
  * A like for one option, with how many members liked it. Never who: the count is all anyone is
  * sent. Pressed when the viewer liked it; pressing again takes the like back.
@@ -44,16 +49,52 @@ function LikeButton({
   busy: boolean;
   onLike: () => void;
 }) {
+  const icon = useRef<SVGSVGElement>(null);
+  const press = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (motionOk()) {
+      // A like pops the button and sends the arrow up; taking it back only dips the button.
+      e.currentTarget.animate(
+        liked
+          ? [{ transform: "scale(1)" }, { transform: "scale(0.9)" }, { transform: "scale(1)" }]
+          : [
+              { transform: "scale(1)" },
+              { transform: "scale(1.18)" },
+              { transform: "scale(0.96)" },
+              { transform: "scale(1)" },
+            ],
+        { duration: liked ? 220 : 420, easing: "ease-out" },
+      );
+      if (!liked)
+        icon.current?.animate(
+          [
+            { transform: "translateY(0)", opacity: 1 },
+            { transform: "translateY(-6px)", opacity: 0.4, offset: 0.4 },
+            { transform: "translateY(4px)", opacity: 0, offset: 0.41 },
+            { transform: "translateY(0)", opacity: 1 },
+          ],
+          { duration: 420, easing: "ease-out" },
+        );
+    }
+    onLike();
+  };
   return (
     <button
       type="button"
       aria-pressed={liked}
       aria-label={`Like ${name}, ${count} so far`}
       disabled={busy}
-      onClick={onLike}
+      onClick={press}
       className={`flex min-h-9 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 font-mono text-sm tabular-nums transition-colors disabled:cursor-wait ${liked ? "border-moss bg-moss text-surface" : "border-line-strong text-ink-2 hover:border-moss hover:text-moss"}`}
     >
-      <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+      <svg
+        ref={icon}
+        aria-hidden
+        viewBox="0 0 16 16"
+        className="h-4 w-4"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      >
         <path d="M3.5 10 8 5.5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
       </svg>
       {count}
@@ -105,12 +146,57 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   );
   const [busy, startVote] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  // Once the order has changed, tiles are moved, not brought in: `.rise` would start over on a moved node.
+  const [reordered, setReordered] = useState(false);
+  const rows = useRef(new Map<string, HTMLLIElement>());
+  const tops = useRef(new Map<string, number>());
+  // FLIP: a tile whose place on the list changed slides from where it was to where it is now, and
+  // one that climbs is lifted above the others while it passes them.
+  useLayoutEffect(() => {
+    const animate = motionOk();
+    for (const [key, el] of rows.current) {
+      // A closed dialog lays nothing out: forget where tiles were, so opening it moves nothing.
+      if (el.offsetParent === null) {
+        tops.current.delete(key);
+        continue;
+      }
+      // offsetTop, not the box on screen: scrolling the list between renders is not a move.
+      const top = el.offsetTop;
+      const before = tops.current.get(key);
+      tops.current.set(key, top);
+      if (!animate || before === undefined) continue;
+      const delta = before - top;
+      if (Math.abs(delta) < 1) continue;
+      const up = delta > 0;
+      el.animate(
+        up
+          ? [
+              { transform: `translateY(${delta}px) scale(1)`, boxShadow: "0 0 0 rgba(0,0,0,0)", zIndex: 1 },
+              {
+                transform: `translateY(${delta * 0.4}px) scale(1.02)`,
+                boxShadow: "0 12px 28px rgba(0,0,0,0.12)",
+                zIndex: 1,
+                offset: 0.45,
+              },
+              { transform: "translateY(0) scale(1)", boxShadow: "0 0 0 rgba(0,0,0,0)", zIndex: 1 },
+            ]
+          : [{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }],
+        { duration: up ? 650 : 550, easing: EASE_OUT },
+      );
+    }
+  });
+  /** Where every tile is now, so the next render can slide each from here (FLIP's "first"). */
+  const measure = () => {
+    for (const [key, el] of rows.current) if (el.offsetParent !== null) tops.current.set(key, el.offsetTop);
+  };
   if (tiles.length === 0) return null;
 
   const like = (key: string) => {
     if (!voting) return;
     const next = nextVote(votes.mine[key], 1) === 1 ? 1 : null;
     setError(null);
+    measure();
+    setReordered(true);
     startVote(async () => {
       showVote({ key, vote: next });
       const res = await voteOptionAction(voting.eventId, voting.inviteCode, key, next);
@@ -125,7 +211,14 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   return (
     <>
       {/* One of the outlined buttons beside a settled plan (ResultCard.tsx), all the same size. */}
-      <button type="button" className="btn-ghost btn-sm mt-3 w-full" onClick={() => dialog.current?.showModal()}>
+      <button
+        type="button"
+        className="btn-ghost btn-sm mt-3 w-full"
+        onClick={() => {
+          dialog.current?.showModal();
+          measure();
+        }}
+      >
         {tiles.length === 1 ? "See the plan" : `See all ${tiles.length} options`}
       </button>
       <dialog
@@ -158,7 +251,11 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
             {ordered.map((t, i) => (
               <li
                 key={t.key}
-                className={`rounded-xl border p-4 ${i === 0 ? "border-moss/30 bg-moss-soft" : "border-line"} rise`}
+                ref={(el) => {
+                  if (el) rows.current.set(t.key, el);
+                  else rows.current.delete(t.key);
+                }}
+                className={`relative rounded-xl border p-4 transition-colors duration-500 ${i === 0 ? "border-moss/30 bg-moss-soft" : "border-line bg-surface"} ${reordered ? "" : "rise"}`}
                 style={{ "--d": `${i * 0.06}s` } as React.CSSProperties}
               >
                 <div className="flex items-start gap-3.5">
