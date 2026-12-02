@@ -51,7 +51,7 @@ export function ResultCard({
   stale?: "changed" | "joined" | null;
   /**
    * This viewer's own trip to each place on the list, by place id: how long and about how far,
-   * from where they start by how they travel (my-matches.ts). Worked out for them alone on the
+   * from where they start by how they travel, from Google (routes.ts). Worked out for them alone on the
    * server; each person sees their own and nobody else is sent it.
    */
   trips?: Record<string, Trip>;
@@ -131,7 +131,6 @@ export function ResultCard({
             ...(o.proposal.slot !== result.proposal!.slot ? { when: when(o.proposal.slot) } : {}),
             cuisine: kindOf(p),
             pricePerPerson: p.pricePerPerson,
-            ...(p.travelMin !== undefined ? { travelMin: p.travelMin } : {}),
             ...(trips[o.proposal.restaurantId] ? { trip: trips[o.proposal.restaurantId] } : {}),
             ...(p.photos?.length ? { photos: p.photos } : {}),
             ...(p.rating !== undefined ? { rating: p.rating, ratingCount: p.ratingCount } : {}),
@@ -177,9 +176,9 @@ export function ResultCard({
   const facts = (() => {
     if (!showPlan) return [];
     const [day, time] = when(result.proposal!.slot).split(" · ");
-    // The viewer's own trip when we know how they travel; otherwise the trip from the plan's location.
+    // The viewer's own trip, as Google gives it; without Google's figure there is no estimate in its place.
     const mine = trips[result.proposal!.restaurantId];
-    const there = mine ? tripTime(mine) : r.travelMin !== undefined ? `${r.travelMin} min away` : null;
+    const there = mine ? tripTime(mine) : null;
     return [
       { label: time ? "Date" : "Time", value: day },
       ...(time ? [{ label: "Time", value: time }] : []),

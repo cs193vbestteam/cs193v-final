@@ -16,6 +16,7 @@ Claude:
 Google places:
 1. each plan makes 1 geocode and 1 general nearby search call when it is created. Then once everyone finishes submitting their requirements, 7 more searches max per plan. 20 places each, so 160 places max. 
 2. place photos on the list of options: up to 3 per place, fetched only when someone opens the list, through the app so the key stays on the server. 200 per person per hour, and 1,000 for the whole app per 30 days (Google's free monthly allowance); past that the list shows no photos. The browser keeps each one for a day.
+3. each person's trip time and distance to the places on a plan's list come from Google's Routes API (one route matrix call, up to 6 places). Kept on the server for 6 hours, 30 calls per person per hour, and 1,500 calls for the whole app per 30 days (about 9,000 elements, inside the free monthly allowance); past that no trip times are shown.
 
 Accounts and logins (Neon):
 1. 10 new accounts per IP per hour, 10 login attempts for each email, 50 for each IP per 15 minutes
