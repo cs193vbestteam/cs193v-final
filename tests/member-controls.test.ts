@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import { ZodError } from "zod";
 import { createGuest, createUser } from "@/lib/auth";
 import { db, resetDbForTests } from "@/lib/db";
 import {
@@ -13,9 +14,13 @@ import {
   removeMember,
   resetInviteCode,
   sendMessage,
+  setMaxMembers,
 } from "@/lib/events";
 
-/** What the plan's creator controls (#119): who is in it and the invite link. How many fit is fixed (#337). */
+/**
+ * What the plan's creator controls (#119): who is in it, the invite link, and a limit on how many
+ * fit. Starting a plan sets no limit (#337); the creator can set one afterwards.
+ */
 
 beforeEach(async () => {
   delete process.env.ANTHROPIC_API_KEY; // deterministic rule-based extractor
@@ -44,10 +49,10 @@ describe("how many people fit", () => {
       await joinEvent(event.inviteCode, (await createGuest({ displayName: `G${i}` })).id);
   }
 
-  it("is not something the creator chooses", async () => {
+  it("has no limit when the plan starts", async () => {
     const { event } = await plan();
-    expect(event).not.toHaveProperty("maxMembers");
-    expect(await getEventByCode(event.inviteCode)).not.toHaveProperty("maxMembers");
+    expect(event.maxMembers).toBeNull();
+    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBeNull();
   });
 
   it("turns away whoever comes after the last place is taken", async () => {
@@ -73,6 +78,43 @@ describe("how many people fit", () => {
     const results = await Promise.allSettled([joinEvent(event.inviteCode, b.id), joinEvent(event.inviteCode, c.id)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
     expect(await names(event.id, a.id)).toHaveLength(PLAN_MEMBER_CAP);
+  });
+
+  it("follows a limit the creator sets, and lets them raise or clear it", async () => {
+    const { a, b, event } = await plan();
+    expect(await setMaxMembers(event.id, a.id, 2)).toBe(2);
+    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBe(2);
+    await joinEvent(event.inviteCode, b.id);
+    const c = await makeUser("Carol");
+    await expect(joinEvent(event.inviteCode, c.id)).rejects.toThrow(/room for 2 people/);
+    await setMaxMembers(event.id, a.id, 3);
+    await joinEvent(event.inviteCode, c.id);
+    await setMaxMembers(event.id, a.id, null);
+    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBeNull();
+    await joinEvent(event.inviteCode, (await makeUser("Dana")).id);
+    expect(await names(event.id, a.id)).toHaveLength(4);
+  });
+
+  it("refuses a limit outside the allowed range", async () => {
+    const { a, event } = await plan();
+    for (const size of [1, 0, -3, PLAN_MEMBER_CAP + 1, 2.5]) {
+      await expect(setMaxMembers(event.id, a.id, size)).rejects.toBeInstanceOf(ZodError);
+    }
+  });
+
+  it("cannot be set below the number of people already in the plan", async () => {
+    const { a, b, event } = await plan();
+    await joinEvent(event.inviteCode, b.id);
+    await joinEvent(event.inviteCode, (await makeUser("Carol")).id);
+    await expect(setMaxMembers(event.id, a.id, 2)).rejects.toThrow(/3 people are already in this plan/);
+    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBeNull();
+  });
+
+  it("can only be set by the creator", async () => {
+    const { b, event } = await plan();
+    await joinEvent(event.inviteCode, b.id);
+    await expect(setMaxMembers(event.id, b.id, 10)).rejects.toBeInstanceOf(AccessError);
+    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBeNull();
   });
 
   it("makes room when the creator removes someone", async () => {

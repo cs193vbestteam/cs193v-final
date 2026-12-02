@@ -22,6 +22,7 @@ import {
   resetInviteCode,
   runNegotiation,
   sendMessage,
+  setMaxMembers,
   setReady,
   planPulse,
   pickOption,
@@ -333,6 +334,22 @@ export async function resetInviteAction(eventId: string, inviteCode: string): Pr
   }
   revalidatePath("/");
   redirect(`/e/${code}`);
+}
+
+/** Creator only (checked in setMaxMembers). Sets or clears the limit on how many people fit (null: no limit). */
+export async function setMaxMembersAction(
+  eventId: string,
+  inviteCode: string,
+  maxMembers: number | null,
+): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await setMaxMembers(eventId, user.id, maxMembers);
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
 }
 
 /** Removes the caller's own constraints and chat from a plan. */

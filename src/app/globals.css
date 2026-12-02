@@ -276,6 +276,13 @@ summary:focus-visible {
     rotate 0.6s var(--ease-out-expo),
     transform 0.5s var(--ease-out-expo);
 }
+/* The new-plan preview has no stub: there is no code to print until the plan exists. */
+.plan-ticket-solo {
+  grid-template-columns: minmax(0, 1fr);
+}
+.plan-ticket-solo .plan-ticket-main {
+  border-radius: 1rem;
+}
 form:focus-within .plan-ticket {
   rotate: 0deg;
 }
@@ -347,13 +354,6 @@ form:focus-within .plan-ticket {
   font-size: 2.6rem;
   line-height: 1.05;
   color: var(--color-seal-bright);
-}
-.plan-ticket-code {
-  margin-top: 0.7rem;
-  font-family: var(--font-mono);
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
-  color: rgb(243 238 228 / 0.7);
 }
 
 /* A plan in the list of your plans: the same ticket, lying flat. Paper while people are still

@@ -2,8 +2,9 @@ import { randomBytes } from "node:crypto";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 
 /**
- * What the plan's creator controls (#119): who is in the plan and the invite link. How many people
- * fit is not a choice (#337). Done as a user does it, with a third person to be removed.
+ * What the plan's creator controls (#119): a limit on how many people fit (set after the plan
+ * starts, #337), who is in the plan, and the invite link. Done as a user does it, with a third
+ * person to be turned away and then removed.
  */
 
 const run = randomBytes(4).toString("hex");
@@ -31,7 +32,7 @@ async function signUp(browser: Browser, who: Person, next = "/"): Promise<Page> 
   return page;
 }
 
-test("the creator removes someone and replaces the link", async ({ browser }) => {
+test("the creator sets a limit, removes someone and replaces the link", async ({ browser }) => {
   const creator = await signUp(browser, person("Faye"));
   await test.step("starting a plan asks for no group size", async () => {
     await expect(creator.getByLabel("Plan name")).toBeVisible();
@@ -48,19 +49,41 @@ test("the creator removes someone and replaces the link", async ({ browser }) =>
   await second.getByRole("button", { name: "Join plan" }).click();
   await expect(second.getByText("2 joined", { exact: true })).toBeVisible();
 
-  const third = await signUp(browser, person("Hana"), planPath);
-  await third.getByRole("button", { name: "Join plan" }).click();
-  await expect(third.getByText("3 joined", { exact: true })).toBeVisible();
-
   await test.step("members who did not create the plan see no controls", async () => {
     await expect(second.getByText("Manage people and the invite link")).toHaveCount(0);
+    await expect(second.getByText("Set a group size limit")).toHaveCount(0);
   });
 
-  await test.step("the creator has no size to set", async () => {
+  await test.step("once the plan exists, the creator can set a limit", async () => {
+    await creator.reload();
+    await creator.getByText("More", { exact: true }).click();
+    await creator.getByText("Set a group size limit").click();
+    await expect(creator.getByLabel("Group size limit")).toHaveValue("");
+    await creator.getByLabel("Group size limit").selectOption("2");
+    await creator.getByRole("button", { name: "Save" }).click();
+    await expect(creator.getByText("At most 2 people can join this plan.")).toBeVisible();
+    await expect(creator.getByText("2 joined · limit 2", { exact: true })).toBeVisible();
+  });
+
+  const third = await signUp(browser, person("Hana"), planPath);
+  await test.step("a full plan says so instead of offering to join", async () => {
+    await expect(third.getByText("This plan is full.")).toBeVisible();
+    await expect(third.getByRole("button", { name: "Join plan" })).toHaveCount(0);
+  });
+
+  await test.step("clearing the limit lets the third person in", async () => {
+    await creator.getByLabel("Group size limit").selectOption("");
+    await creator.getByRole("button", { name: "Save" }).click();
+    await expect(creator.getByText(/^No limit: anyone with the link can join/)).toBeVisible();
+    await third.reload();
+    await third.getByRole("button", { name: "Join plan" }).click();
+    await expect(third.getByText("3 joined", { exact: true })).toBeVisible();
+  });
+
+  await test.step("the creator opens the people controls", async () => {
     await creator.reload();
     await creator.getByText("More", { exact: true }).click();
     await creator.getByText("Manage people and the invite link").click();
-    await expect(creator.getByLabel("How many people can join")).toHaveCount(0);
   });
 
   await test.step("removing someone asks first, then takes them out", async () => {

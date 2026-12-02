@@ -50,7 +50,7 @@ not a formal CVSS score.
 | --- | ------ | -------- |
 | F1  | Open | |
 | F2  | Fixed: a plan is run again only after someone changes an answer, at most six times a day | #118 |
-| F3  | Fixed: the creator can remove members and replace the invite link; a plan takes at most 20 people | #119, #337 |
+| F3  | Fixed: the creator can remove members, replace the invite link and set how many people fit (at most 20) | #119, #337 |
 | F4  | Fixed: security headers on every response (CSP still report-only) | #120 |
 | F5  | Fixed: restaurant names from Google are treated as untrusted text | #121 |
 | F6–F8 | Open | |

@@ -14,6 +14,7 @@ import { ResultCard } from "@/components/ResultCard";
 import { ReturnLink } from "@/components/ReturnLink";
 import { joinEventAction } from "@/app/actions";
 import {
+  MIN_PLAN_LIMIT,
   PLAN_MEMBER_CAP,
   canRerun,
   countMembers,
@@ -61,7 +62,8 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
   if (!event) notFound();
 
   if (!(await isMember(event.id, user.id))) {
-    const full = (await countMembers(event.id)) >= PLAN_MEMBER_CAP;
+    const room = event.maxMembers ?? PLAN_MEMBER_CAP;
+    const full = (await countMembers(event.id)) >= room;
     return (
       <>
         <ReturnLink label="Return to the home page" className="" />
@@ -76,9 +78,8 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               className="rise mx-auto mt-8 max-w-md rounded-xl border border-line-strong px-4 py-4 text-sm text-ink-2"
               style={{ "--d": "0.24s" } as React.CSSProperties}
             >
-              <strong className="font-medium text-ink">This plan is full.</strong> It has room for {PLAN_MEMBER_CAP}{" "}
-              people and all the places are taken. Whoever created it can make room by removing someone; ask them, then
-              open this link again.
+              <strong className="font-medium text-ink">This plan is full.</strong> It has room for {room} people and all
+              the places are taken. Whoever created it can make room; ask them, then open this link again.
             </p>
           ) : (
             <form
@@ -371,7 +372,9 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           <section id="group" data-arrive className="card scroll-mt-24">
             <h2 className="font-serif text-xl">The group</h2>
             {/* The list below shows who is in; the count is read out for those who cannot glance at it. */}
-            <p className="sr-only">{members.length} joined</p>
+            <p className="sr-only">
+              {members.length} joined{event.maxMembers ? ` · limit ${event.maxMembers}` : ""}
+            </p>
             <ul className="mt-3 divide-y divide-line">
               {members.map((m) => (
                 <li key={m.userId} className="flex items-center justify-between gap-3 py-2.5 text-sm">
@@ -420,6 +423,10 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
                       others={members
                         .filter((m) => m.userId !== user.id)
                         .map((m) => ({ userId: m.userId, displayName: m.displayName }))}
+                      joined={members.length}
+                      maxMembers={event.maxMembers}
+                      minLimit={MIN_PLAN_LIMIT}
+                      cap={PLAN_MEMBER_CAP}
                     />
                   </div>
                 )}

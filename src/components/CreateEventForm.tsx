@@ -94,7 +94,7 @@ export function CreateEventForm({
 
       {/* The plan as it will look, filled in as they type. A picture of the fields, so it is hidden from screen readers. */}
       <div className="mx-auto flex w-full max-w-[25rem] flex-col gap-5 lg:max-w-none">
-        <div aria-hidden className="plan-ticket" data-tilt>
+        <div aria-hidden className="plan-ticket plan-ticket-solo" data-tilt>
           <div className="plan-ticket-main">
             <p className="plan-ticket-eyebrow">Settle · your plan</p>
             <p className={`plan-ticket-title ${title.trim() ? "" : "opacity-45"}`}>{title.trim() || "Name it…"}</p>
@@ -108,11 +108,6 @@ export function CreateEventForm({
                 <dd>{location.trim() || "Add a place…"}</dd>
               </div>
             </dl>
-          </div>
-          <div className="plan-ticket-stub">
-            {/* The six-digit code the plan gets once it is made. No size: a plan has no limit to choose (#337). */}
-            <p className="plan-ticket-eyebrow">Code</p>
-            <p className="mt-2 font-mono text-sm tracking-normal text-seal-bright">••• •••</p>
           </div>
         </div>
         <button className="btn btn-lg w-full" disabled={pending}>

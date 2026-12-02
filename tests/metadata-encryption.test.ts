@@ -13,6 +13,7 @@ import {
   resetInviteCode,
   runNegotiation,
   sendMessage,
+  setMaxMembers,
   setReady,
 } from "@/lib/events";
 import { migrateEncryption } from "@/lib/migrate-encryption";
@@ -131,13 +132,15 @@ describe("the app still does everything it did with the metadata", () => {
     expect(await getEventByCode(stored)).toBeNull();
   });
 
-  it("lists newest plans first, and hands a plan to whoever joined next", async () => {
+  it("keeps the plan size, lists newest plans first, and hands a plan to whoever joined next", async () => {
     const a = await makeUser("Alice");
     const b = await makeUser("Blake");
     const c = await makeUser("Casey");
     const first = await createEvent(a.id, "First");
     const second = await createEvent(a.id, "Second");
     expect((await listMyEvents(a.id)).map((x) => x.title)).toEqual(["Second", "First"]);
+    expect(await setMaxMembers(first.id, a.id, 3)).toBe(3);
+    expect((await getEventByCode(first.inviteCode))?.maxMembers).toBe(3);
     await joinEvent(first.inviteCode, b.id);
     await joinEvent(first.inviteCode, c.id);
     await leavePlan(first.id, a.id);
@@ -192,7 +195,7 @@ describe("migrating plaintext metadata", () => {
 
     // Before the migration, everything reads from the old columns.
     expect((await listMembers(e.id, a.id)).map((m) => m.ready)).toEqual([false, true]);
-    expect((await getEventByCode(e.inviteCode))?.title).toBe("Dinner");
+    expect((await getEventByCode(e.inviteCode))?.maxMembers).toBe(7);
 
     const counts = await migrateEncryption();
     expect(counts).toMatchObject({ members: 2, events: 1, spend: 1, rateLimits: 1 });
@@ -202,7 +205,7 @@ describe("migrating plaintext metadata", () => {
       ["Alice", false],
       ["Blake", true],
     ]);
-    expect((await getEventByCode(e.inviteCode))?.title).toBe("Dinner");
+    expect((await getEventByCode(e.inviteCode))?.maxMembers).toBe(7);
     expect(await spentThisMonth(a.id)).toBeCloseTo(0.0005);
     expect(await dump("SELECT * FROM llm_spend")).not.toContain(a.id);
     expect(await dump("SELECT * FROM rate_limits")).not.toContain(a.id);
