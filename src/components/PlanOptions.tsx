@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useOptimistic, useRef, useState, useTransition } from "react";
-import { voteOptionAction } from "@/app/actions";
+import { pickOptionAction, voteOptionAction } from "@/app/actions";
 import { byVotes, nextVote, NO_VOTES, withVote, type OptionVotes, type Vote } from "@/lib/option-votes";
 import { MOTION_OK } from "@/lib/motion";
 import type { ReserveInfo } from "@/lib/reserve";
@@ -26,7 +26,13 @@ export type OptionTile = {
 };
 
 /** What the list needs to let this viewer vote: which plan, and the counts and their own votes now. */
-export type Voting = { eventId: string; inviteCode: string; votes: OptionVotes };
+export type Voting = {
+  eventId: string;
+  inviteCode: string;
+  votes: OptionVotes;
+  /** The creator may make any option the plan ("Go with this"). */
+  isCreator?: boolean;
+};
 
 const motionOk = () => typeof window !== "undefined" && window.matchMedia(MOTION_OK).matches;
 /** The site's settling ease (--ease-out-expo in globals.css). */
@@ -141,13 +147,25 @@ function flagFor(kind: string): string | null {
  * the group first among equals. A like shows at once and is then saved; the page is
  * re-rendered with everyone's counts when the server has it.
  */
-export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; sentence?: string; voting?: Voting }) {
+export function PlanOptions({
+  tiles,
+  sentence,
+  voting,
+  planKey,
+}: {
+  tiles: OptionTile[];
+  sentence?: string;
+  voting?: Voting;
+  /** The option that is the plan now: the optimizer's pick, or the one the creator went with. */
+  planKey?: string;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [votes, showVote] = useOptimistic(
     voting?.votes ?? NO_VOTES,
     (state, { key, vote }: { key: string; vote: Vote | null }) => withVote(state, key, vote),
   );
   const [busy, startVote] = useTransition();
+  const [picking, startPick] = useTransition();
   const [error, setError] = useState<string | null>(null);
   // Once the order has changed, tiles are moved, not brought in: `.rise` would start over on a moved node.
   const [reordered, setReordered] = useState(false);
@@ -194,6 +212,17 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   };
   if (tiles.length === 0) return null;
 
+  const pick = (key: string) => {
+    if (!voting?.isCreator) return;
+    setError(null);
+    startPick(async () => {
+      const res = await pickOptionAction(voting.eventId, voting.inviteCode, key);
+      if (res.error) return setError(res.error);
+      // Back to the page, where the plan card now shows the place they went with.
+      dialog.current?.close();
+      document.getElementById("plan")?.scrollIntoView({ behavior: motionOk() ? "smooth" : "auto", block: "start" });
+    });
+  };
   const like = (key: string) => {
     if (!voting) return;
     const next = nextVote(votes.mine[key], 1) === 1 ? 1 : null;
@@ -211,6 +240,13 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   // Ordered by likes alone: down votes are not offered, so none count.
   const likes = Object.fromEntries(Object.entries(votes.counts).map(([k, c]) => [k, { up: c.up, down: 0 }]));
   const ordered = voting ? byVotes(fitted, likes) : fitted;
+  // The plan is the first tile unless told otherwise (results without a plan key, the demo).
+  const current = planKey ?? tiles[0]?.key;
+  // The option the group likes more than the plan, if one does: the creator's "Go with this" stands out on it.
+  const leader =
+    ordered[0] && ordered[0].key !== current && (likes[ordered[0].key]?.up ?? 0) > (likes[current]?.up ?? 0)
+      ? ordered[0].key
+      : null;
   return (
     <>
       {/* One of the outlined buttons beside a settled plan (ResultCard.tsx), all the same size. */}
@@ -258,14 +294,14 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
                   if (el) rows.current.set(t.key, el);
                   else rows.current.delete(t.key);
                 }}
-                className={`relative rounded-xl border p-4 transition-colors duration-500 ${i === 0 ? "border-moss/30 bg-moss-soft" : "border-line bg-surface"} ${reordered ? "" : "rise"}`}
+                className={`rounded-xl border p-4 relative transition-colors duration-500 ${t.key === current ? "border-moss/30 bg-moss-soft" : "border-line bg-surface"} ${reordered ? "" : "rise"}`}
                 style={{ "--d": `${i * 0.06}s` } as React.CSSProperties}
               >
                 <div className="flex items-start gap-3.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-3">
                       <div className="font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
-                        {t.fit === 0 ? `${i + 1} · Best fit` : `${i + 1}`}
+                        {`${i + 1}${t.fit === 0 ? " · Best fit" : t.key === current ? " · The plan" : ""}`}
                       </div>
                       {t.everyoneIn === true && (
                         <div className="font-mono text-[0.75rem] uppercase tracking-wider text-moss">
@@ -315,6 +351,16 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
                       </div>
                     )}
                     {t.reserve && <ReserveLinks info={t.reserve} className="mt-1" />}
+                    {voting?.isCreator && t.key !== current && (
+                      <button
+                        type="button"
+                        disabled={picking}
+                        onClick={() => pick(t.key)}
+                        className={`${t.key === leader ? "btn" : "btn-ghost"} btn-sm mt-3 disabled:cursor-wait`}
+                      >
+                        Go with this
+                      </button>
+                    )}
                   </div>
                   {voting && (
                     <LikeButton

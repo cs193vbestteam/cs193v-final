@@ -27,6 +27,7 @@ import {
   setMaxMembers,
   setReady,
   planPulse,
+  pickOption,
 } from "@/lib/events";
 import { planDateSchema } from "@/lib/plan-date";
 import { DEFAULT_SCENARIO, ScenarioIdSchema, scenarioFor } from "@/lib/scenario";
@@ -244,6 +245,18 @@ export async function voteOptionAction(
   const user = await requireUser(`/e/${inviteCode}`);
   try {
     await castVote(String(eventId), user.id, OptionKeySchema.parse(key), VoteSchema.parse(vote));
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/** Creator only (checked in pickOption). Makes one of the options on the list the plan. */
+export async function pickOptionAction(eventId: string, inviteCode: string, key: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await pickOption(String(eventId), user.id, OptionKeySchema.parse(key));
   } catch (err) {
     return { error: friendly(err) };
   }
