@@ -33,7 +33,6 @@ export function ResultCard({
   result,
   date,
   stale = null,
-  mine = [],
   trip = null,
   route = null,
   lateJoiner = false,
@@ -49,11 +48,6 @@ export function ResultCard({
    * claims to work for the people it was made for.
    */
   stale?: "changed" | "joined" | null;
-  /**
-   * What this viewer asked for that the plan gives them, worked out for them alone on the server
-   * (my-matches.ts). It is not part of the group's result and nobody else is sent it.
-   */
-  mine?: string[];
   /**
    * How long this viewer's own trip to the place is ("12 min by car"), from where they start by how
    * they travel (my-matches.ts). Worked out for them alone; each person sees their own.
@@ -252,11 +246,6 @@ export function ResultCard({
                   ))}
                 </ul>
               </div>
-            )}
-            {mine.length > 0 && !stale && (
-              <p className="mt-2 max-w-2xl text-sm text-ink-2" data-testid="for-you">
-                <span className="font-medium">For you:</span> {mine.join(" · ")}.
-              </p>
             )}
             {result.status === "partial" && (
               <p className="mt-4 max-w-2xl text-sm text-ink-2">
