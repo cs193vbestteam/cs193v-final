@@ -80,7 +80,8 @@ These limits count what the app asked for. Also set a spend limit on the Anthrop
 
 If something goes wrong:
 
-- Sign-up fails with "Something went wrong": `DATABASE_URL` is missing, is not enabled for Production, or does not start with `postgresql://`.
+- Every page returns an error and the logs say `DATABASE_URL is not set` or `is not a postgres:// or postgresql:// URL`: the variable is missing, is not enabled for that environment (Production and Preview each need one), or has a typo. The app refuses to start rather than keep data on a throwaway local disk.
+- The logs say `DATABASE_URL asks for sslmode=...`: the connection string turns TLS off or skips checking the certificate. Use `sslmode=verify-full`, which is what the app uses for any database that is not on the same machine.
 - A variable you added or changed has no effect: redeploy. Vercel does not apply it to a deployment that already exists.
 
 Never change `ENCRYPTION_KEY` once there is real data: everything encrypted with the old key becomes unreadable. Never commit `.env.local` or any real key; `CONTRIBUTING.md` says what to do if one leaks.

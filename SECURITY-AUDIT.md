@@ -53,7 +53,8 @@ not a formal CVSS score.
 | F3  | Fixed: the creator can remove members, replace the invite link and set how many people fit | #119 |
 | F4  | Fixed: security headers on every response (CSP still report-only) | #120 |
 | F5  | Fixed: restaurant names from Google are treated as untrusted text | #121 |
-| F6–F9 | Open | |
+| F6–F8 | Open | |
+| F9  | Fixed: a deployment refuses to start without a Postgres URL, and Postgres is always reached over verified TLS | #125 |
 
 Since the audit, the optimizer decides plans and the negotiation's LLM calls are gone (#130), so the
 only model calls left are the private chat's.
