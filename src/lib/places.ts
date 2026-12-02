@@ -313,6 +313,20 @@ export function toPool(results: PlaceResult[], center: LatLng): Restaurant[] {
 
 type Fetcher = typeof fetch;
 
+/**
+ * Google's own explanation of a refused call ("API key not valid…", "Invalid JSON payload…"),
+ * for the server log. It never contains the key. Empty when the body says nothing usable.
+ */
+async function googleReason(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { status?: string; message?: string } };
+    const why = [body.error?.status, body.error?.message].filter(Boolean).join(": ");
+    return why ? ` (${why.slice(0, 200)})` : "";
+  } catch {
+    return "";
+  }
+}
+
 async function postPlaces<T>(
   path: string,
   body: unknown,
@@ -326,7 +340,7 @@ async function postPlaces<T>(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Places ${path} ${res.status}`);
+  if (!res.ok) throw new Error(`Places ${path} ${res.status}${await googleReason(res)}`);
   return (await res.json()) as T;
 }
 
@@ -459,7 +473,7 @@ export async function placeLocation(
     signal: AbortSignal.timeout(10_000),
   });
   if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`Places places/{id} ${res.status}`);
+  if (!res.ok) throw new Error(`Places places/{id} ${res.status}${await googleReason(res)}`);
   const data = (await res.json()) as { location?: { latitude: number; longitude: number } };
   return data.location ? { lat: data.location.latitude, lng: data.location.longitude } : null;
 }

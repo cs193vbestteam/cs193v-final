@@ -501,3 +501,23 @@ describe("location suggestions (#329)", () => {
     });
   });
 });
+
+describe("a refused Places call", () => {
+  it("says in the log what Google said was wrong, without the key", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json(
+        {
+          error: { code: 400, status: "INVALID_ARGUMENT", message: "API key not valid. Please pass a valid API key." },
+        },
+        { status: 400 },
+      ),
+    ) as unknown as typeof fetch;
+    const pool = await resolvePool("Japantown", "secret-key", fetcher);
+    expect(pool).toMatchObject({
+      source: "seed",
+      cause: "error",
+      reason: "Places places:searchText 400 (INVALID_ARGUMENT: API key not valid. Please pass a valid API key.)",
+    });
+    if (pool.source === "seed") expect(pool.reason).not.toContain("secret-key");
+  });
+});
