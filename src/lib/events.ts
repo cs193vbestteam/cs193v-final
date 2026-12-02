@@ -17,6 +17,7 @@ import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./memory-store";
 import { myTrip } from "./my-matches";
+import type { Trip } from "./trip";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
 import { optionKey } from "./option-votes";
@@ -966,19 +967,20 @@ export async function negotiateWhenDue(eventId: string, userId: string, now = Da
 }
 
 /**
- * How long the viewer's own trip to the plan's place is, for the plan's "Time to get there" fact.
- * Their own preferences and start point and the place's public facts; nothing about anyone else,
- * and not stored.
+ * How long, and about how far, the viewer's own trip is to each place on the plan's list, by
+ * place id: for the plan's "Time to get there" and the list of options. Their own preferences
+ * and start point and the places' public facts; nothing about anyone else, and not stored.
  */
-export async function myPlanTrip(
-  eventId: string,
-  userId: string,
-  proposal: { restaurantId: string },
-): Promise<string | null> {
+export async function myPlanTrips(eventId: string, userId: string, placeIds: string[]): Promise<Record<string, Trip>> {
   const { constraints } = await loadConstraints(eventId, userId); // also checks membership
   const { places, center } = await poolForEvent(eventId);
-  const place = places.find((p) => p.id === proposal.restaurantId);
-  return place ? myTrip(constraints.prefs, constraints.startPoint, place, center) : null;
+  const out: Record<string, Trip> = {};
+  for (const id of placeIds) {
+    const place = places.find((p) => p.id === id);
+    const trip = place && myTrip(constraints.prefs, constraints.startPoint, place, center);
+    if (trip) out[id] = trip;
+  }
+  return out;
 }
 
 /**

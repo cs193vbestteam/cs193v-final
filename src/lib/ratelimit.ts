@@ -48,6 +48,16 @@ export const LIMITS = {
    * needs a handful of runs; nobody needs dozens.
    */
   runsPerPlan: { max: 6, windowMs: DAY },
+  /**
+   * Place photos one person can open (place-photo/route.ts): the list of options shows up to three
+   * for each of six places, so this is a few dozen openings of the list.
+   */
+  photosPerUser: { max: 200, windowMs: HOUR },
+  /**
+   * Place photos the whole app fetches from Google in 30 days. Each one is billed; this keeps the
+   * app inside Google's free monthly allowance for photos. Past it, the list shows no photos.
+   */
+  photosPerApp: { max: 1000, windowMs: 30 * DAY },
 } satisfies Record<string, Limit>;
 
 /**
@@ -64,6 +74,8 @@ export const rateKey = {
   autoNegotiate: (eventId: string) => `auto-negotiate:${anon(eventId)}`,
   runs: (eventId: string) => `runs:${anon(eventId)}`,
   running: (eventId: string) => `running:${anon(eventId)}`,
+  photos: (userId: string) => `photos:${anon(userId)}`,
+  photosApp: () => "photos:app",
   loginEmail: (email: string) => `login-email:${blindIndex(email, "ratelimit")}`,
   loginIp: (ip: string) => `login-ip:${blindIndex(ip, "ratelimit")}`,
   signupIp: (ip: string) => `signup-ip:${blindIndex(ip, "ratelimit")}`,

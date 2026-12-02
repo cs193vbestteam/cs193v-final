@@ -66,7 +66,7 @@ export async function poolForEvent(eventId: string): Promise<{
  * wrong for most of them, and a per-person one must never be shown.
  */
 export type PlaceSummary = Pick<Place, "name" | "cuisine" | "pricePerPerson"> &
-  Pick<Restaurant, "rating" | "ratingCount" | "address" | "mapsUrl" | "website" | "phone"> & {
+  Pick<Restaurant, "rating" | "ratingCount" | "address" | "mapsUrl" | "website" | "phone" | "photos"> & {
     travelMin?: number;
     /** What kind of food it is, in words, from the place's main Google type: "ramen", "Indian". Optimizer results only. */
     kind?: string;
@@ -120,6 +120,7 @@ export function summarize(restaurants: readonly Place[], ids: Iterable<string>):
       ...(r.mapsUrl ? { mapsUrl: r.mapsUrl } : {}),
       ...(r.website ? { website: r.website } : {}),
       ...(r.phone ? { phone: r.phone } : {}),
+      ...(r.photos?.length ? { photos: r.photos } : {}),
     };
   }
   return out;
