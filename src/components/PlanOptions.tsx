@@ -52,7 +52,7 @@ function LikeButton({
   const icon = useRef<SVGSVGElement>(null);
   const press = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (motionOk()) {
-      // A like pops the button and sends the arrow up; taking it back only dips the button.
+      // A like pops the button and gives the thumb a nod; taking it back only dips the button.
       e.currentTarget.animate(
         liked
           ? [{ transform: "scale(1)" }, { transform: "scale(0.9)" }, { transform: "scale(1)" }]
@@ -67,12 +67,12 @@ function LikeButton({
       if (!liked)
         icon.current?.animate(
           [
-            { transform: "translateY(0)", opacity: 1 },
-            { transform: "translateY(-6px)", opacity: 0.4, offset: 0.4 },
-            { transform: "translateY(4px)", opacity: 0, offset: 0.41 },
-            { transform: "translateY(0)", opacity: 1 },
+            { transform: "rotate(0) translateY(0)" },
+            { transform: "rotate(-18deg) translateY(-3px) scale(1.15)", offset: 0.45 },
+            { transform: "rotate(6deg) translateY(0) scale(1)", offset: 0.75 },
+            { transform: "rotate(0) translateY(0)" },
           ],
-          { duration: 420, easing: "ease-out" },
+          { duration: 520, easing: "ease-out" },
         );
     }
     onLike();
@@ -89,13 +89,17 @@ function LikeButton({
       <svg
         ref={icon}
         aria-hidden
-        viewBox="0 0 16 16"
-        className="h-4 w-4"
-        fill="none"
+        viewBox="0 0 24 24"
+        className="h-4 w-4 origin-[30%_80%]"
+        fill={liked ? "currentColor" : "none"}
         stroke="currentColor"
-        strokeWidth="1.8"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
       >
-        <path d="M3.5 10 8 5.5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+        {/* A thumb up: the cuff on the left, the hand and raised thumb on the right. */}
+        <path d="M7 10v12" />
+        <path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z" />
       </svg>
       {count}
     </button>
@@ -181,7 +185,7 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
               { transform: "translateY(0) scale(1)", boxShadow: "0 0 0 rgba(0,0,0,0)", zIndex: 1 },
             ]
           : [{ transform: `translateY(${delta}px)` }, { transform: "translateY(0)" }],
-        { duration: up ? 650 : 550, easing: EASE_OUT },
+        { duration: up ? 1000 : 850, easing: EASE_OUT },
       );
     }
   });
