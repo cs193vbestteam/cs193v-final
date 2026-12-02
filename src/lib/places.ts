@@ -3,7 +3,7 @@ import { isMealCandidate, stylesOf } from "./cuisine-table";
 import { travelMinutes, type LatLng } from "./geo";
 import { weeklyHoursFromGoogle } from "./opening-hours";
 import type { Feature } from "./optimizer-input";
-import { hasLegacyCuisine, type Place, type Restaurant } from "./restaurants";
+import { hasLegacyCuisine, type Place, type PlacePhoto, type Restaurant } from "./restaurants";
 
 export { KM_PER_MIN, haversineKm, type LatLng } from "./geo";
 
@@ -58,6 +58,8 @@ export type PlaceResult = {
   /** The place's own website and phone number, for booking a table (reserve.ts). */
   websiteUri?: string;
   nationalPhoneNumber?: string;
+  /** Google's photos of the place, best first, each with who took it. */
+  photos?: { name?: string; authorAttributions?: { displayName?: string }[] }[];
   regularOpeningHours?: {
     periods?: {
       open: { day: number; hour: number; minute?: number };
@@ -100,7 +102,29 @@ export const PLACE_FIELDS = [
   // The same tier as the rating and hours: how to reach the place to book a table.
   "places.websiteUri",
   "places.nationalPhoneNumber",
+  // A lower tier than the rating: only the photos' names come back, and an image is fetched (and
+  // billed) only when someone opens the list of options (place-photo/route.ts).
+  "places.photos",
 ].join(",");
+
+/** How many photos of each place are kept: enough to get a feel for it, few enough to stay cheap. */
+export const MAX_PHOTOS = 3;
+/** A photo's resource name as Google gives it; anything else is not passed on. */
+export const PHOTO_NAME = /^places\/[A-Za-z0-9_-]{10,300}\/photos\/[A-Za-z0-9_-]{10,1000}$/;
+
+/** The first few photos of a place, with who took each one, a short plain name or nothing. */
+export function photosOf(p: PlaceResult): PlacePhoto[] {
+  const out: PlacePhoto[] = [];
+  for (const photo of p.photos ?? []) {
+    if (!photo.name || !PHOTO_NAME.test(photo.name)) continue;
+    // Typed by whoever posted it, so it is cleaned like a place's name.
+    const raw = photo.authorAttributions?.[0]?.displayName;
+    const by = raw?.trim() ? cleanPlaceName(raw) : null;
+    out.push({ name: photo.name, ...(by ? { by } : {}) });
+    if (out.length === MAX_PHOTOS) break;
+  }
+  return out;
+}
 
 /** A place rated below this, by at least MIN_REVIEWS people, is left out of the pool. */
 export const MIN_RATING = 3.5;
@@ -256,6 +280,7 @@ export function toPlace(p: PlaceResult, center: LatLng): Place | null {
   const location = { lat: p.location.latitude, lng: p.location.longitude };
   const joined = types.join(" ") + " " + name.toLowerCase();
   const hours = weeklyHoursFromGoogle(p.regularOpeningHours?.periods);
+  const photos = photosOf(p);
   return {
     id: p.id,
     name,
@@ -284,6 +309,7 @@ export function toPlace(p: PlaceResult, center: LatLng): Place | null {
     ...(p.nationalPhoneNumber && /^[\d\s()+.-]{7,24}$/.test(p.nationalPhoneNumber.trim())
       ? { phone: p.nationalPhoneNumber.trim() }
       : {}),
+    ...(photos.length ? { photos } : {}),
   };
 }
 

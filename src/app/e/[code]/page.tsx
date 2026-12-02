@@ -20,7 +20,7 @@ import {
   countMembers,
   getEventByCode,
   getMyConstraints,
-  myPlanTrip,
+  myPlanTrips,
   getMyMessages,
   getResult,
   isMember,
@@ -115,11 +115,18 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
   const planUrl = `${origin}/e/${code}`;
-  // How long this person's own trip there is: for their eyes only, never in the shared result.
-  const myTripThere =
+  // How long, and how far, this person's own trip is to each place on the list: for their eyes
+  // only, never in the shared result.
+  const myTrips =
     result?.proposal && result.status !== "no_deal" && result.engine === "optimizer"
-      ? await myPlanTrip(event.id, user.id, result.proposal)
-      : null;
+      ? await myPlanTrips(
+          event.id,
+          user.id,
+          (result.options?.length ? result.options : [{ proposal: result.proposal }]).map(
+            (o) => o.proposal.restaurantId,
+          ),
+        )
+      : {};
   // For someone driving others: their own route, with where each rider starts. Theirs alone, and
   // only asked for when the plan has a car with riders in it at all.
   const driving =
@@ -310,7 +317,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               result={result}
               date={event.date}
               stale={stale}
-              trip={myTripThere}
+              trips={myTrips}
               route={driving}
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
