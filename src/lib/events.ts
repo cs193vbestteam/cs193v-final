@@ -16,14 +16,13 @@ import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./memory-store";
-import { myMatches, myTrip } from "./my-matches";
+import { myTrip } from "./my-matches";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
 import { optionKey } from "./option-votes";
 import type { Rides } from "./rides";
 import { appleMapsRoute, googleMapsRoute, unplacedRiders } from "./route-links";
 import { optimize } from "./optimizer";
-import type { StartTime } from "./optimizer-input";
 import { checkResult, type OptimizerResult } from "./optimizer-handoff";
 import { loadOptimizerInput } from "./optimizer-source";
 import { planDateSchema, todayPacific } from "./plan-date";
@@ -967,23 +966,19 @@ export async function negotiateWhenDue(eventId: string, userId: string, now = Da
 }
 
 /**
- * What the viewer asked for that the plan gives them, for the one line on the plan only they see,
- * and how long their own trip there is, for the plan's "Time to get there" fact. Their own
- * preferences and the place's public facts; nothing about anyone else, and not stored.
+ * How long the viewer's own trip to the plan's place is, for the plan's "Time to get there" fact.
+ * Their own preferences and start point and the place's public facts; nothing about anyone else,
+ * and not stored.
  */
-export async function myPlanMatches(
+export async function myPlanTrip(
   eventId: string,
   userId: string,
-  proposal: { restaurantId: string; slot: string },
-): Promise<{ matches: string[]; trip: string | null }> {
+  proposal: { restaurantId: string },
+): Promise<string | null> {
   const { constraints } = await loadConstraints(eventId, userId); // also checks membership
   const { places, center } = await poolForEvent(eventId);
   const place = places.find((p) => p.id === proposal.restaurantId);
-  if (!place) return { matches: [], trip: null };
-  return {
-    matches: myMatches(constraints.prefs, place, proposal.slot as StartTime),
-    trip: myTrip(constraints.prefs, constraints.startPoint, place, center),
-  };
+  return place ? myTrip(constraints.prefs, constraints.startPoint, place, center) : null;
 }
 
 /**
