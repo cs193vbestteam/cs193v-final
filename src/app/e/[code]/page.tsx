@@ -39,6 +39,7 @@ import { getRestaurant } from "@/lib/restaurants";
 import { scenarioFor } from "@/lib/scenario";
 import { nudgeMessage, resultMessage } from "@/lib/share";
 import { currentUser, requireUser } from "@/lib/session";
+import { optionVotes } from "@/lib/votes";
 
 // Finding a plan can make a few LLM calls per round (agents + mediator); give it room on Vercel.
 export const maxDuration = 60;
@@ -102,7 +103,9 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
     getMyConstraints(event.id, user.id),
     getResult(event.id, user.id),
   ]);
-  const rerunnable = result ? await canRerun(event.id, user.id) : true;
+  const [rerunnable, votes] = result
+    ? await Promise.all([canRerun(event.id, user.id), optionVotes(event.id, user.id)])
+    : [true, null];
   const { describeConstraints, missingFields, answerProgress } = scenarioFor(event.scenario);
   const me = members.find((m) => m.userId === user.id)!;
   // `members` comes in join order, which is what keeps each person's animal the same on every visit.
@@ -311,6 +314,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
               rerun={rerun}
+              voting={votes ? { eventId: event.id, inviteCode: code, votes } : undefined}
             />
           </section>
         </div>

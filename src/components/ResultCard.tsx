@@ -1,8 +1,9 @@
 import type { Dim, Proposal } from "@/lib/evaluate";
 import { InfoTip } from "./InfoTip";
-import { PlanOptions, type OptionTile } from "./PlanOptions";
+import { PlanOptions, type OptionTile, type Voting } from "./PlanOptions";
 import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
+import { optionKey } from "@/lib/option-votes";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
 import { reserveInfo, telLink } from "@/lib/reserve";
@@ -37,6 +38,7 @@ export function ResultCard({
   lateJoiner = false,
   actions,
   rerun,
+  voting,
 }: {
   result: StoredResult;
   date?: string | null;
@@ -62,6 +64,8 @@ export function ResultCard({
   actions?: React.ReactNode;
   /** Running it again comes last: it is the one thing here most people never need. */
   rerun?: React.ReactNode;
+  /** Members vote the options up or down (votes.ts). Left out, the list has no vote buttons. */
+  voting?: Voting;
 }) {
   const when = (slot: string) => formatWhen(date, slot);
   const rideLines = result.rides ? describeRides(result.rides) : [];
@@ -120,7 +124,7 @@ export function ResultCard({
         if (!p) return [];
         return [
           {
-            key: `${o.proposal.restaurantId}-${o.proposal.slot}`,
+            key: optionKey(o.proposal),
             name: p.name,
             when: when(o.proposal.slot),
             cuisine: kindOf(p),
@@ -380,7 +384,7 @@ export function ResultCard({
             )}
           </ActionWindow>
         )}
-        <PlanOptions tiles={tiles} />
+        <PlanOptions tiles={tiles} voting={voting} />
         {rerun && <div className="mt-3">{rerun}</div>}
       </div>
 

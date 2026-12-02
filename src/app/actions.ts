@@ -35,6 +35,7 @@ import { MEMORY_ITEMS, type MemoryItem } from "@/lib/memory";
 import { forgetMemory } from "@/lib/memory-store";
 import { currentUser, endSession, requireUser, startSession } from "@/lib/session";
 import { safeNext } from "@/lib/redirect";
+import { castVote, OptionKeySchema, VoteSchema } from "@/lib/votes";
 
 export type FormState = { error?: string };
 
@@ -223,6 +224,26 @@ export async function runNegotiationAction(eventId: string, inviteCode: string):
   const user = await requireUser(`/e/${inviteCode}`);
   try {
     await runNegotiation(eventId, user.id);
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/**
+ * Votes one option on the plan's list up (1), down (-1), or takes the vote back (null). Any member
+ * may vote, guests included: they answered the same questions and the plan is theirs too.
+ */
+export async function voteOptionAction(
+  eventId: string,
+  inviteCode: string,
+  key: string,
+  vote: 1 | -1 | null,
+): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await castVote(String(eventId), user.id, OptionKeySchema.parse(key), VoteSchema.parse(vote));
   } catch (err) {
     return { error: friendly(err) };
   }
