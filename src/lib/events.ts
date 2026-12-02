@@ -737,7 +737,7 @@ export async function planPulse(eventId: string, userId: string): Promise<string
   const client = await db();
   const { rows } = await client.execute({
     sql: `SELECT md5(coalesce(e.result_json, '') || coalesce(e.meta_enc, '') || e.title || coalesce(e.invite_code, '')) AS plan,
-                 (SELECT md5(coalesce(string_agg(m.user_id || ':' || coalesce(m.status_enc, ''), ',' ORDER BY m.user_id), ''))
+                 (SELECT md5(coalesce(string_agg(m.user_id || ':' || coalesce(m.status_enc, '') || ':' || coalesce(m.votes_enc, ''), ',' ORDER BY m.user_id), ''))
                     FROM members m WHERE m.event_id = e.id) AS people,
                  EXISTS (SELECT 1 FROM members m WHERE m.event_id = e.id AND m.user_id = ?) AS mine
           FROM events e WHERE e.id = ?`,
