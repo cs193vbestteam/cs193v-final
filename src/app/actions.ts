@@ -27,6 +27,7 @@ import {
   setMaxMembers,
   setReady,
   planPulse,
+  pickOption,
 } from "@/lib/events";
 import { SESSION_TOKEN, suggestLocations, type LocationSuggestion, type PickedPlace } from "@/lib/places";
 import { hit, LIMITS, rateKey } from "@/lib/ratelimit";
@@ -37,6 +38,7 @@ import { MEMORY_ITEMS, type MemoryItem } from "@/lib/memory";
 import { forgetMemory } from "@/lib/memory-store";
 import { currentUser, endSession, requireUser, startSession } from "@/lib/session";
 import { safeNext } from "@/lib/redirect";
+import { castVote, OptionKeySchema, VoteSchema } from "@/lib/votes";
 
 export type FormState = { error?: string };
 
@@ -257,6 +259,38 @@ export async function runNegotiationAction(eventId: string, inviteCode: string):
   const user = await requireUser(`/e/${inviteCode}`);
   try {
     await runNegotiation(eventId, user.id);
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/**
+ * Likes one option on the plan's list (1), or takes the like back (null). Any member
+ * may vote, guests included: they answered the same questions and the plan is theirs too.
+ */
+export async function voteOptionAction(
+  eventId: string,
+  inviteCode: string,
+  key: string,
+  vote: 1 | null,
+): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await castVote(String(eventId), user.id, OptionKeySchema.parse(key), VoteSchema.parse(vote));
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/** Creator only (checked in pickOption). Makes one of the options on the list the plan. */
+export async function pickOptionAction(eventId: string, inviteCode: string, key: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await pickOption(String(eventId), user.id, OptionKeySchema.parse(key));
   } catch (err) {
     return { error: friendly(err) };
   }

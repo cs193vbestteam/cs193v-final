@@ -73,6 +73,11 @@ export const scope = {
    * pool_meta, result_json, invite_enc), and its bookkeeping (events.meta_enc: when it was created,
    * how many people fit, where its restaurants came from).
    */
+  /**
+   * One member's votes on the options of one plan (members.votes_enc): up or down per option.
+   * Only the server reads it, to count; nobody is shown who voted which way.
+   */
+  votes: (eventId: string, userId: string) => make("member", eventId, userId, "votes"),
   plan: (eventId: string, field: "title" | "location" | "date" | "pool" | "pool_meta" | "result" | "invite" | "meta") =>
     make("plan", eventId, field),
 };

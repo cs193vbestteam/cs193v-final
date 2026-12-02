@@ -743,20 +743,23 @@ form:focus-within .plan-ticket {
   .plan-hero {
     padding: 2rem 2rem 1.5rem;
   }
+  /* One row of facts, each as wide as its value plus the same share of the room left over, so the
+     gap after every value is the same whether it is "7:00 PM" or "~$18/person". Every fact has a
+     rule on its left; the list starts one fact-gutter to the left and that strip is clipped off,
+     so the first fact of each row, also a row that wrapped, has neither the rule nor the gutter. */
   .plan-hero-facts {
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-  }
-  .plan-hero-facts > div:last-child:nth-child(odd) {
-    grid-column: auto;
+    --fact-gap: 1.25rem;
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: calc(-1 * var(--fact-gap) - 1px);
+    clip-path: inset(0 0 0 calc(var(--fact-gap) + 1px));
   }
   .plan-hero-facts > div {
+    flex: 1 1 auto;
     border-bottom: 0;
     border-left: 1px solid var(--color-line);
-    padding: 1rem 1rem 0.25rem;
-  }
-  .plan-hero-facts > div:first-child {
-    border-left: 0;
-    padding-left: 0;
+    padding: 1rem var(--fact-gap) 0.25rem;
+    white-space: nowrap;
   }
 }
 @media (min-width: 1024px) {

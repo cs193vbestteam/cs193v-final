@@ -24,6 +24,7 @@ import {
   getMyMessages,
   getResult,
   isMember,
+  issuedAt,
   listMembers,
   myDriverRoute,
   planPulse,
@@ -39,6 +40,7 @@ import { getRestaurant } from "@/lib/restaurants";
 import { scenarioFor } from "@/lib/scenario";
 import { nudgeMessage, resultMessage } from "@/lib/share";
 import { currentUser, requireUser } from "@/lib/session";
+import { optionVotes } from "@/lib/votes";
 
 // Finding a plan can make a few LLM calls per round (agents + mediator); give it room on Vercel.
 export const maxDuration = 60;
@@ -102,7 +104,9 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
     getMyConstraints(event.id, user.id),
     getResult(event.id, user.id),
   ]);
-  const rerunnable = result ? await canRerun(event.id, user.id) : true;
+  const [rerunnable, votes] = result
+    ? await Promise.all([canRerun(event.id, user.id), optionVotes(event.id, user.id)])
+    : [true, null];
   const { describeConstraints, missingFields, answerProgress } = scenarioFor(event.scenario);
   const me = members.find((m) => m.userId === user.id)!;
   // `members` comes in join order, which is what keeps each person's animal the same on every visit.
@@ -201,7 +205,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           ...("address" in chosen && chosen.address ? { address: chosen.address } : {}),
           ...("mapsUrl" in chosen && chosen.mapsUrl ? { mapsUrl: chosen.mapsUrl } : {}),
           url: planUrl,
-          decidedAt: result.decidedAt,
+          decidedAt: issuedAt(result),
         })
       : null;
   // What the ticket shows is what the plan card shows to everyone: nothing of anyone's own answers.
@@ -215,7 +219,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           ...(chosenAddress ? { address: chosenAddress } : {}),
           // With a date the plan can go in a calendar, and the ticket's code is its calendar file:
           // the key lets whoever holds the ticket fetch it without signing in (calendar.ics/route.ts).
-          url: event.date ? `${planUrl}/calendar.ics?k=${ticketKey(event.id, result.decidedAt)}` : planUrl,
+          url: event.date ? `${planUrl}/calendar.ics?k=${ticketKey(event.id, issuedAt(result))}` : planUrl,
           calendar: !!event.date,
           date: event.date ? formatPlanDate(event.date) : "",
           time: clockLabel(result.proposal.slot),
@@ -311,6 +315,11 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
               rerun={rerun}
+              voting={
+                votes
+                  ? { eventId: event.id, inviteCode: code, votes, isCreator: event.creatorId === user.id }
+                  : undefined
+              }
             />
           </section>
         </div>

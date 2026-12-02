@@ -93,6 +93,9 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS changed_at BIGINT;
 -- The four columns above, encrypted together per member (member-status.ts). New rows write
 -- ready = 0, joined_at = 0 and NULL times, so only status_enc says who did what when.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS status_enc TEXT;
+-- The member's up and down votes on the plan's options (votes.ts), encrypted with their own key.
+-- NULL until they vote. Only counts are ever shown, never who voted which way.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS votes_enc TEXT;
 
 CREATE INDEX IF NOT EXISTS members_by_user ON members (user_id);
 
