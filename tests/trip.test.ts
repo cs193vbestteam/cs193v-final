@@ -1,7 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { myTrip } from "@/lib/my-matches";
-import { tripMiles, tripTime } from "@/lib/trip";
-import type { PersonPreferences } from "@/lib/optimizer-input";
+import { tripFromRoute, tripMiles, tripTime } from "@/lib/trip";
 import { summarizePlaces } from "@/lib/pool";
 import { RESTAURANTS, type Place } from "@/lib/restaurants";
 
@@ -44,28 +42,12 @@ describe("what everyone sees about the place", () => {
   });
 });
 
-describe("the viewer's own trip", () => {
-  const quad = { label: "Main Quad", lat: 37.4275, lng: -122.1697 };
-  const place = { location: { lat: 37.4419, lng: -122.1699 }, travelMin: 5 };
-  const centre = { lat: 37.44, lng: -122.16 };
-  const walker = (maxMin: number) =>
-    ({ version: 1, travel: { maxMin, mode: "walk", strength: "must" } }) as PersonPreferences;
-
-  it("is said from their own start by their own way of travelling, with about how far", () => {
-    const trip = myTrip(walker(40), quad, place, centre)!;
-    expect(tripTime(trip)).toMatch(/^\d+ min on foot$/);
-    // About 1.6 km as the crow flies, so a little over a mile and a quarter along the streets.
-    expect(tripMiles(trip)).toBe("1.3 mi");
-  });
-
-  it("is measured from the plan's location when they gave no start, by car when they did not say", () => {
-    expect(tripTime(myTrip(walker(40), null, place, centre)!)).toMatch(/^\d+ min on foot$/);
-    expect(tripTime(myTrip({ version: 1 } as PersonPreferences, null, place, centre)!)).toMatch(/^\d+ min by car$/);
-  });
-
-  it("is said even when it is over what they asked, and left out for a place it cannot measure to", () => {
-    expect(myTrip(walker(10), quad, place, centre)).toEqual(myTrip(walker(40), quad, place, centre));
-    expect(myTrip(walker(40), quad, { travelMin: 5 }, centre)).toBeNull();
-    expect(myTrip(walker(40), null, place, null)).toBeNull();
+describe("the viewer's own trip, as Google gives it", () => {
+  it("is said in whole minutes and tenths of a mile, by how they travel", () => {
+    const trip = tripFromRoute({ seconds: 47 * 60 + 10, meters: 53_900 }, "drive");
+    expect(tripTime(trip)).toBe("47 min by car");
+    expect(tripMiles(trip)).toBe("33.5 mi");
+    expect(tripTime(tripFromRoute({ seconds: 20, meters: 30 }, "walk"))).toBe("1 min on foot");
+    expect(tripMiles(tripFromRoute({ seconds: 20, meters: 30 }, "walk"))).toBe("0.1 mi");
   });
 });

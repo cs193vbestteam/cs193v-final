@@ -16,7 +16,9 @@ import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./memory-store";
-import { myTrip } from "./my-matches";
+import { DEFAULT_TRAVEL_MODE } from "./geo";
+import { routeMatrix } from "./routes";
+import { tripFromRoute } from "./trip";
 import type { Trip } from "./trip";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
@@ -967,19 +969,35 @@ export async function negotiateWhenDue(eventId: string, userId: string, now = Da
 }
 
 /**
- * How long, and about how far, the viewer's own trip is to each place on the plan's list, by
- * place id: for the plan's "Time to get there" and the list of options. Their own preferences
- * and start point and the places' public facts; nothing about anyone else, and not stored.
+ * How long, and how far, the viewer's own trip is to each place on the plan's list, by place id:
+ * for the plan's "Time to get there" and the list of options. Google's own figures (routes.ts),
+ * from their start point (or the plan's location when they gave none) by their way of travelling
+ * (by car when they did not say). Their own preferences and start point go to Google as a point
+ * on the map and nothing else; nothing about anyone else, and nothing is stored with the plan.
+ * A place Google gives no route to, or a lookup that cannot be made, is left out: no estimate is
+ * shown in place of Google's figure.
  */
 export async function myPlanTrips(eventId: string, userId: string, placeIds: string[]): Promise<Record<string, Trip>> {
   const { constraints } = await loadConstraints(eventId, userId); // also checks membership
   const { places, center } = await poolForEvent(eventId);
-  const out: Record<string, Trip> = {};
-  for (const id of placeIds) {
+  const from = constraints.startPoint ?? center;
+  const located = placeIds.flatMap((id) => {
     const place = places.find((p) => p.id === id);
-    const trip = place && myTrip(constraints.prefs, constraints.startPoint, place, center);
-    if (trip) out[id] = trip;
-  }
+    return place?.location ? [{ id, at: place.location }] : [];
+  });
+  if (!from || located.length === 0) return {};
+  const mode = constraints.prefs.travel?.mode ?? DEFAULT_TRAVEL_MODE;
+  const legs = await routeMatrix(
+    userId,
+    { lat: from.lat, lng: from.lng },
+    located.map((p) => p.at),
+    mode,
+  );
+  const out: Record<string, Trip> = {};
+  located.forEach((p, i) => {
+    const leg = legs?.[i];
+    if (leg) out[p.id] = tripFromRoute(leg, mode);
+  });
   return out;
 }
 
