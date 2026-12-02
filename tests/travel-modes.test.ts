@@ -23,6 +23,23 @@ describe("travel time depends on how the person travels", () => {
   it("gives a distance that takes about the minutes asked for", () => {
     for (const mode of TRAVEL_MODES) expect(reachKm(10, mode)).toBeGreaterThan(0);
     expect(reachKm(10, "walk")).toBeLessThan(reachKm(10, "drive"));
+    // The inverse of travelMinutes, in town and past it on the freeway.
+    for (const mode of TRAVEL_MODES)
+      for (const minutes of [10, 30, 60]) {
+        const km = reachKm(minutes, mode);
+        const there = { lat: quad.lat + km / 111.2, lng: quad.lng };
+        expect(Math.abs(travelMinutes(quad, there, mode) - minutes)).toBeLessThanOrEqual(1);
+      }
+  });
+
+  it("is a freeway drive, not town speed all the way, to another city", () => {
+    // 88 Division St, San Francisco: about 43 km from the quad as the crow flies, 47 minutes' drive on Google Maps.
+    const sf = { lat: 37.7694, lng: -122.4038 };
+    const drive = travelMinutes(quad, sf, "drive");
+    expect(drive).toBeGreaterThanOrEqual(40);
+    expect(drive).toBeLessThanOrEqual(55);
+    // Across town it is still town speed.
+    expect(travelMinutes(quad, downtown, "drive")).toBe(4);
   });
 });
 

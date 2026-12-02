@@ -39,6 +39,8 @@ const fixture = JSON.parse(readFileSync(path.join(__dirname, "fixtures/places-ne
 
 const STANFORD: LatLng = { lat: 37.4275, lng: -122.1697 };
 const MOUNTAIN_VIEW: LatLng = { lat: 37.3861, lng: -122.0839 };
+// Far enough that a car is on the freeway for most of it: more than 20 minutes from Stanford.
+const SAN_JOSE: LatLng = { lat: 37.3382, lng: -121.8863 };
 const NEW_YORK: LatLng = { lat: 40.7128, lng: -74.006 };
 /** A Saturday, when every place in the fixture is open; the plans below are made for the next one. */
 const SATURDAY = "2026-11-21";
@@ -78,12 +80,12 @@ const essentials: Constraints = {
 };
 
 describe("geo", () => {
-  it("estimates travel at city speed, never under three minutes", () => {
+  it("estimates travel at city speed, then freeway speed past the first few km, never under three minutes", () => {
     expect(travelMinutes(STANFORD, STANFORD)).toBe(3);
     const km = haversineKm(STANFORD, MOUNTAIN_VIEW);
     expect(km).toBeGreaterThan(8);
     expect(km).toBeLessThan(10);
-    expect(travelMinutes(STANFORD, MOUNTAIN_VIEW)).toBe(Math.round(km / (25 / 60)));
+    expect(travelMinutes(STANFORD, MOUNTAIN_VIEW)).toBe(Math.round(5 / (25 / 60) + (km - 5) / (65 / 60)));
   });
   it("finds the centre of a set of points", () => {
     expect(centroid([])).toBeNull();
@@ -286,9 +288,9 @@ describe("an assistant judges its own person's trip", () => {
 
   it("two people with the same preferences can disagree because they start in different places", () => {
     expect(sushi.travelMin).toBe(3); // from the plan's location
-    expect(travelMinutes(MOUNTAIN_VIEW, sushi.location!)).toBeGreaterThan(20);
+    expect(travelMinutes(SAN_JOSE, sushi.location!)).toBeGreaterThan(20);
     const nearby = makeAgent(prefs, lookup, STANFORD);
-    const farAway = makeAgent(prefs, lookup, MOUNTAIN_VIEW);
+    const farAway = makeAgent(prefs, lookup, SAN_JOSE);
     expect(nearby.judge(proposal, 0)).toEqual({ verdict: "accept" });
     expect(farAway.judge(proposal, 0)).toEqual({ verdict: "reject", dim: "distance" });
     expect(farAway.bucket(proposal, 0)).toBe(1);
@@ -362,7 +364,7 @@ describe("end to end with a real-places pool", () => {
     const before = (await loadOptimizerInput(event.id)).input;
     for (const c of before.candidates) expect(c.travelMin.p2).toBe(c.travelMin.p1);
 
-    // Bob turns out to be coming from Mountain View, more than 20 minutes from every candidate.
+    // Bob turns out to be coming from Mountain View, more than 10 minutes from every candidate.
     await sendMessage(event.id, b.id, "Mountain View");
     const bobs = await getMyConstraints(event.id, b.id);
     expect(bobs.startPoint).toEqual({ label: "Mountain View", ...MOUNTAIN_VIEW });
@@ -371,7 +373,7 @@ describe("end to end with a real-places pool", () => {
 
     // The optimizer is given his minutes to each place, and nothing about where they are from.
     const after = (await loadOptimizerInput(event.id)).input;
-    for (const c of after.candidates) expect(c.travelMin.p2).toBeGreaterThan(20);
+    for (const c of after.candidates) expect(c.travelMin.p2).toBeGreaterThan(10);
     expect(after.candidates.map((c) => c.travelMin.p1)).toEqual(before.candidates.map((c) => c.travelMin.p1));
     expect(JSON.stringify(after)).not.toMatch(/Mountain View|startPoint|37\.38|122\.08/);
 

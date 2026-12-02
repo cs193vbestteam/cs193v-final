@@ -84,12 +84,12 @@
         }
       ],
       "expected": {
-        "restaurantId": "palo-alto-mountain-view-035",
+        "restaurantId": "palo-alto-mountain-view-079",
         "startTime": "18:00",
         "cannotCome": 0,
         "alternatives": [
           {
-            "restaurantId": "palo-alto-mountain-view-079",
+            "restaurantId": "palo-alto-mountain-view-035",
             "startTime": "18:00",
             "cannotCome": 0
           },
@@ -104,7 +104,7 @@
             "cannotCome": 0
           },
           {
-            "restaurantId": "palo-alto-mountain-view-081",
+            "restaurantId": "palo-alto-mountain-view-030",
             "startTime": "18:00",
             "cannotCome": 0
           },
@@ -220,12 +220,17 @@
         }
       ],
       "expected": {
-        "restaurantId": "palo-alto-mountain-view-119",
+        "restaurantId": "palo-alto-mountain-view-046",
         "startTime": "19:00",
         "cannotCome": 0,
         "alternatives": [
           {
             "restaurantId": "palo-alto-mountain-view-115",
+            "startTime": "19:00",
+            "cannotCome": 0
+          },
+          {
+            "restaurantId": "palo-alto-mountain-view-119",
             "startTime": "19:00",
             "cannotCome": 0
           },
@@ -241,11 +246,6 @@
           },
           {
             "restaurantId": "palo-alto-mountain-view-001",
-            "startTime": "19:00",
-            "cannotCome": 0
-          },
-          {
-            "restaurantId": "palo-alto-mountain-view-069",
             "startTime": "19:00",
             "cannotCome": 0
           }
@@ -374,12 +374,12 @@
             "cannotCome": 1
           },
           {
-            "restaurantId": "palo-alto-mountain-view-111",
+            "restaurantId": "palo-alto-mountain-view-105",
             "startTime": "18:00",
             "cannotCome": 1
           },
           {
-            "restaurantId": "palo-alto-mountain-view-105",
+            "restaurantId": "palo-alto-mountain-view-111",
             "startTime": "18:00",
             "cannotCome": 1
           },
