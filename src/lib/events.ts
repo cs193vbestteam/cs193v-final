@@ -967,20 +967,23 @@ export async function negotiateWhenDue(eventId: string, userId: string, now = Da
 }
 
 /**
- * What the viewer asked for that the plan gives them, for the one line on the plan only they see.
- * Their own preferences and the place's public facts; nothing about anyone else, and not stored.
+ * What the viewer asked for that the plan gives them, for the one line on the plan only they see,
+ * and how long their own trip there is, for the plan's "Time to get there" fact. Their own
+ * preferences and the place's public facts; nothing about anyone else, and not stored.
  */
 export async function myPlanMatches(
   eventId: string,
   userId: string,
   proposal: { restaurantId: string; slot: string },
-): Promise<string[]> {
+): Promise<{ matches: string[]; trip: string | null }> {
   const { constraints } = await loadConstraints(eventId, userId); // also checks membership
   const { places, center } = await poolForEvent(eventId);
   const place = places.find((p) => p.id === proposal.restaurantId);
-  if (!place) return [];
-  const trip = myTrip(constraints.prefs, constraints.startPoint, place, center);
-  return [...myMatches(constraints.prefs, place, proposal.slot as StartTime), ...(trip ? [trip] : [])];
+  if (!place) return { matches: [], trip: null };
+  return {
+    matches: myMatches(constraints.prefs, place, proposal.slot as StartTime),
+    trip: myTrip(constraints.prefs, constraints.startPoint, place, center),
+  };
 }
 
 /**

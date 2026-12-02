@@ -115,11 +115,12 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
   const planUrl = `${origin}/e/${code}`;
-  // What this person asked for that the plan gives them: for their eyes only, never in the shared result.
-  const mine =
+  // What this person asked for that the plan gives them, and their own trip there: for their eyes
+  // only, never in the shared result.
+  const { matches: mine, trip: myTripThere } =
     result?.proposal && result.status !== "no_deal" && result.engine === "optimizer"
       ? await myPlanMatches(event.id, user.id, result.proposal)
-      : [];
+      : { matches: [], trip: null };
   // For someone driving others: their own route, with where each rider starts. Theirs alone, and
   // only asked for when the plan has a car with riders in it at all.
   const driving =
@@ -311,6 +312,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               date={event.date}
               stale={stale}
               mine={mine}
+              trip={myTripThere}
               route={driving}
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
