@@ -12,6 +12,7 @@ import { describeRides } from "@/lib/rides";
 import { ActionWindow, WindowLink } from "./ActionWindow";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 import { directionsUrl } from "@/lib/share";
+import { tripTime, type Trip } from "@/lib/trip";
 
 export const DIM_LABEL: Record<Dim, string> = {
   time: "timing",
@@ -33,7 +34,7 @@ export function ResultCard({
   result,
   date,
   stale = null,
-  trip = null,
+  trips = {},
   route = null,
   lateJoiner = false,
   actions,
@@ -49,10 +50,11 @@ export function ResultCard({
    */
   stale?: "changed" | "joined" | null;
   /**
-   * How long this viewer's own trip to the place is ("12 min by car"), from where they start by how
-   * they travel (my-matches.ts). Worked out for them alone; each person sees their own.
+   * This viewer's own trip to each place on the list, by place id: how long and about how far,
+   * from where they start by how they travel (my-matches.ts). Worked out for them alone on the
+   * server; each person sees their own and nobody else is sent it.
    */
-  trip?: string | null;
+  trips?: Record<string, Trip>;
   /**
    * For the driver of a car only: their own route in Apple Maps and Google Maps, with where each
    * rider starts (route-links.ts). Worked out for them alone on the server; nobody else is sent it.
@@ -126,10 +128,12 @@ export function ResultCard({
           {
             key: optionKey(o.proposal),
             name: p.name,
-            when: when(o.proposal.slot),
+            ...(o.proposal.slot !== result.proposal!.slot ? { when: when(o.proposal.slot) } : {}),
             cuisine: kindOf(p),
             pricePerPerson: p.pricePerPerson,
             ...(p.travelMin !== undefined ? { travelMin: p.travelMin } : {}),
+            ...(trips[o.proposal.restaurantId] ? { trip: trips[o.proposal.restaurantId] } : {}),
+            ...(p.photos?.length ? { photos: p.photos } : {}),
             ...(p.rating !== undefined ? { rating: p.rating, ratingCount: p.ratingCount } : {}),
             ...(p.address ? { address: p.address } : {}),
             ...(p.mapsUrl ? { mapsUrl: p.mapsUrl } : {}),
@@ -174,7 +178,8 @@ export function ResultCard({
     if (!showPlan) return [];
     const [day, time] = when(result.proposal!.slot).split(" · ");
     // The viewer's own trip when we know how they travel; otherwise the trip from the plan's location.
-    const there = trip ?? (r.travelMin !== undefined ? `${r.travelMin} min away` : null);
+    const mine = trips[result.proposal!.restaurantId];
+    const there = mine ? tripTime(mine) : r.travelMin !== undefined ? `${r.travelMin} min away` : null;
     return [
       { label: time ? "Date" : "Time", value: day },
       ...(time ? [{ label: "Time", value: time }] : []),

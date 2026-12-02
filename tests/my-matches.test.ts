@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { myTrip } from "@/lib/my-matches";
+import { tripMiles, tripTime } from "@/lib/trip";
 import type { PersonPreferences } from "@/lib/optimizer-input";
 import { summarizePlaces } from "@/lib/pool";
 import { RESTAURANTS, type Place } from "@/lib/restaurants";
@@ -50,17 +51,21 @@ describe("the viewer's own trip", () => {
   const walker = (maxMin: number) =>
     ({ version: 1, travel: { maxMin, mode: "walk", strength: "must" } }) as PersonPreferences;
 
-  it("is said from their own start by their own way of travelling", () => {
-    expect(myTrip(walker(40), quad, place, centre)).toMatch(/^\d+ min on foot$/);
+  it("is said from their own start by their own way of travelling, with about how far", () => {
+    const trip = myTrip(walker(40), quad, place, centre)!;
+    expect(tripTime(trip)).toMatch(/^\d+ min on foot$/);
+    // About 1.6 km as the crow flies, so a little over a mile and a quarter along the streets.
+    expect(tripMiles(trip)).toBe("1.3 mi");
   });
 
-  it("is measured from the plan's location when they gave no start", () => {
-    expect(myTrip(walker(40), null, place, centre)).toMatch(/^\d+ min on foot$/);
+  it("is measured from the plan's location when they gave no start, by car when they did not say", () => {
+    expect(tripTime(myTrip(walker(40), null, place, centre)!)).toMatch(/^\d+ min on foot$/);
+    expect(tripTime(myTrip({ version: 1 } as PersonPreferences, null, place, centre)!)).toMatch(/^\d+ min by car$/);
   });
 
-  it("is said even when it is over what they asked, and left out when they said nothing about travel", () => {
-    expect(myTrip(walker(10), quad, place, centre)).toBe(myTrip(walker(40), quad, place, centre));
-    expect(myTrip({ version: 1 } as PersonPreferences, null, place, centre)).toBeNull();
+  it("is said even when it is over what they asked, and left out for a place it cannot measure to", () => {
+    expect(myTrip(walker(10), quad, place, centre)).toEqual(myTrip(walker(40), quad, place, centre));
     expect(myTrip(walker(40), quad, { travelMin: 5 }, centre)).toBeNull();
+    expect(myTrip(walker(40), null, place, null)).toBeNull();
   });
 });

@@ -12,7 +12,8 @@ const csp = [
   "default-src 'self'",
   `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data:",
+  // A place's photos come from Google's image server (place-photo/route.ts redirects there).
+  "img-src 'self' data: https://*.googleusercontent.com",
   "font-src 'self' data:",
   `connect-src 'self'${dev ? " ws:" : ""}`,
   "object-src 'none'",

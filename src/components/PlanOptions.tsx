@@ -4,17 +4,24 @@ import { useLayoutEffect, useOptimistic, useRef, useState, useTransition } from 
 import { pickOptionAction, voteOptionAction } from "@/app/actions";
 import { byVotes, nextVote, NO_VOTES, withVote, type OptionVotes, type Vote } from "@/lib/option-votes";
 import { MOTION_OK } from "@/lib/motion";
+import { tripMiles, tripTime, type Trip } from "@/lib/trip";
 import type { ReserveInfo } from "@/lib/reserve";
+import type { PlacePhoto } from "@/lib/restaurants";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 
 /** One option on the shortlist, as the group may see it: public facts about the place and nothing about people. */
 export type OptionTile = {
   key: string;
   name: string;
-  when: string;
+  /** When it starts, only where that is not the plan's own time: the same time on every tile says nothing. */
+  when?: string;
   cuisine: string;
   pricePerPerson: number;
   travelMin?: number;
+  /** The viewer's own trip there, how far and how long. Theirs alone: worked out for them on the server. */
+  trip?: Trip;
+  /** A few of the place's photos on Google. */
+  photos?: PlacePhoto[];
   rating?: number;
   ratingCount?: number;
   address?: string;
@@ -136,6 +143,41 @@ const FLAGS: [RegExp, string][] = [
 function flagFor(kind: string): string | null {
   const words = kind.toLowerCase();
   return FLAGS.find(([pattern]) => pattern.test(words))?.[1] ?? null;
+}
+
+/**
+ * A few photos of a place, side by side, with who took them, as Google asks. Each comes through
+ * the app (place-photo/route.ts), so the API key stays on the server; a photo that cannot be had
+ * is left out, and with none left the strip goes.
+ */
+function PlacePhotos({ photos }: { photos: PlacePhoto[] }) {
+  const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
+  const shown = photos.filter((p) => !failed.has(p.name));
+  if (shown.length === 0) return null;
+  const by = [...new Set(shown.flatMap((p) => (p.by ? [p.by] : [])))];
+  return (
+    <div className="mb-3">
+      <div className="grid grid-cols-3 gap-1.5">
+        {shown.map((p) => (
+          // A plain image: next/image would fetch it again through the image optimizer, which is billed too.
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            key={p.name}
+            src={`/place-photo?name=${encodeURIComponent(p.name)}`}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="aspect-[4/3] w-full rounded-lg bg-paper-2 object-cover"
+            onError={() => setFailed((was) => new Set(was).add(p.name))}
+          />
+        ))}
+      </div>
+      <p className="mt-1 truncate text-[0.6875rem] text-ink-3">
+        Photos: Google{by.length ? ` · ${by.join(", ")}` : ""}
+      </p>
+    </div>
+  );
 }
 
 /**
@@ -297,6 +339,7 @@ export function PlanOptions({
                 className={`rounded-xl border p-4 relative transition-colors duration-500 ${t.key === current ? "border-moss/30 bg-moss-soft" : "border-line bg-surface"} ${reordered ? "" : "rise"}`}
                 style={{ "--d": `${i * 0.06}s` } as React.CSSProperties}
               >
+                {t.photos?.length ? <PlacePhotos photos={t.photos} /> : null}
                 <div className="flex items-start gap-3.5">
                   <div className="min-w-0 flex-1">
                     <div className="flex items-baseline justify-between gap-3">
@@ -317,9 +360,16 @@ export function PlanOptions({
                     <div className="mt-0.5 font-serif text-2xl leading-tight">{t.name}</div>
                     {/* One fact to a chip, so the eye can run down a column of times or of costs. */}
                     <ul className="mt-2 flex flex-wrap gap-1.5">
-                      <li className="option-fact">{t.when.split(" · ").pop()}</li>
+                      {t.when && <li className="option-fact">{t.when.split(" · ").pop()}</li>}
+                      {t.trip ? (
+                        // This viewer's own trip: nobody else is sent it.
+                        <li className="option-fact">
+                          {tripMiles(t.trip)} · {tripTime(t.trip)}
+                        </li>
+                      ) : (
+                        t.travelMin !== undefined && <li className="option-fact">{t.travelMin} min away</li>
+                      )}
                       <li className="option-fact">~${t.pricePerPerson}/person</li>
-                      {t.travelMin !== undefined && <li className="option-fact">{t.travelMin} min away</li>}
                       <li className="option-fact">
                         {flagFor(t.cuisine) && (
                           <span aria-hidden className="mr-1">
