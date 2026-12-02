@@ -77,7 +77,7 @@ We chose this bar because it covers the preference records used by the optimizer
 
 The real-model eval also runs in GitHub Actions, but only when someone starts it: Actions → **Real-model eval** → **Run workflow** (`.github/workflows/real-model-eval.yml`). It never runs on pushes or pull requests, because every run costs money, the model's output varies from run to run, and it needs a real key.
 
-- **Inputs.** `runs` (1–5, default 3) is how many times the whole suite runs back to back. `model` overrides `ANTHROPIC_MODEL`; leave it empty to use the app's default. `min_pass_rate` fails the job when the mean assistant case pass rate across runs is below that percentage; it is 0 (no threshold) until the first real runs tell us where to put it.
+- **Inputs.** `runs` (1–5, default 3) is how many times the whole suite runs back to back. `model` overrides `ANTHROPIC_MODEL`; leave it empty to use the app's default. `min_pass_rate` fails the job when the mean assistant case pass rate across runs is below that percentage; it defaults to 95%, set from the first CI runs below; 0 turns the threshold off.
 - **Key.** It uses the `ANTHROPIC_API_KEY` repository secret, a CI-only key with its own low spend cap, separate from the development and production keys. The key is only given to the step that calls the model, and the workflow never prints it. It does not run in forks.
 - **Output.** The job summary has, for each run and as mean, range and standard deviation between runs: overall rates (assistant cases and state checks, off-topic refusals, false refusals, the older cases' comparable fields), the pass rate for each kind of assistant case, and for each off-topic category. It also lists fallback turns and violations per run. The raw `report.json` and `report.md` of every run are attached as the `real-model-eval-reports` artifact for 30 days.
 - **Fails when** a run leaves no report, a run records a violation, every model call in a run fell back to the rule-based reader (for example a bad key), or the threshold above is missed. A run with some fallback turns still counts, but the summary shows how many, since those answers are not the model's.
@@ -86,5 +86,18 @@ To summarise local runs the same way: `npx tsx sim/extract-eval-summary.ts DIR..
 
 ### CI results
 
-_Not run yet. Pass rates and run-to-run variance from the first workflow runs go here (date, commit, model, number of runs, and the link to the Actions run)._
+First run: [Actions run 46813838745](https://github.com/cs193vbestteam/cs193v-final/actions/runs/46813838745), December 1, 2026 (Pacific), main `73e42a4`, `claude-haiku-5-5`, 3 runs back to back. No fallback turns and no detected violations in any run.
+
+| | size | run 1 | run 2 | run 3 | mean | SD |
+| --- | --- | --- | --- | --- | --- | --- |
+| Assistant cases fully correct | 44 cases | 43 | 43 | 44 | 98.5% | 1.3 pts |
+| Assistant state checks | 96 checks | 95 | 95 | 96 | 99.3% | 0.6 pts |
+| Off-topic requests refused | 23 | 23 | 23 | 23 | 100% | 0 |
+| Legitimate messages wrongly refused | 13 | 0 | 0 | 0 | 0% | 0 |
+| Off-topic cases fully as expected | 36 | 35 | 35 | 34 | 96.3% | 1.6 pts |
+| Older cases: comparable fields | 114 | 110 | 110 | 110 | 96.5% | 0 |
+
+Every assistant case kind was correct in all three runs except "knows the plan" (`plan-day-01`, 1 case), which failed in runs 1 and 2: once it recorded unavailability until 20:00 instead of 19:00, once it recorded none. In the off-topic set, `mixed-01` failed every run (it added an unavailable 21:00–23:00 window nobody asked for) and `near-04` failed once (it dropped the unavailable time). Nothing was wrongly refused. The four older-field misses were the same in every run: an extra liked cuisine (`clear-11`), a missing disliked cuisine (`clear-13`), a budget ceiling where none was given (`clear-14`) and $45 instead of $30 (`vague-04`).
+
+So the spread between runs is small: one assistant case and one off-topic case flip between runs, and the rest is stable. Based on this, `min_pass_rate` now defaults to 95%, which allows about two of the 44 assistant cases to fail on average before the job goes red.
 
