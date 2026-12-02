@@ -1,7 +1,19 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { createGuest, createUser } from "@/lib/auth";
 import { db, resetDbForTests } from "@/lib/db";
-import { createEvent, joinEvent, leavePlan, planPulse, runNegotiation, sendMessage, setReady } from "@/lib/events";
+import {
+  canRerun,
+  createEvent,
+  getResult,
+  issuedAt,
+  joinEvent,
+  leavePlan,
+  pickOption,
+  planPulse,
+  runNegotiation,
+  sendMessage,
+  setReady,
+} from "@/lib/events";
 import { byVotes, nextVote, optionKey, withVote, NO_VOTES } from "@/lib/option-votes";
 import { castVote, optionVotes } from "@/lib/votes";
 
@@ -123,5 +135,40 @@ describe("votes on a plan's options", () => {
     expect(await planPulse(event.id, a.id)).not.toBe(before);
     await leavePlan(event.id, b.id);
     expect((await optionVotes(event.id, a.id)).counts[keys[0]]).toBeUndefined();
+  });
+});
+
+describe("the creator going with an option", () => {
+  it("makes that option the plan, for everyone, and keeps the list as it was", async () => {
+    const { a, b, event, keys } = await decidedPlan();
+    expect(keys.length).toBeGreaterThan(1);
+    const before = (await getResult(event.id, b.id))!;
+    await pickOption(event.id, a.id, keys[1]);
+    const after = (await getResult(event.id, b.id))!;
+    expect(optionKey(after.proposal!)).toBe(keys[1]);
+    expect(after.status).toBe(before.status);
+    expect(after.options).toEqual(before.options);
+    // When the options were worked out does not move, so nothing looks changed since; the ticket does.
+    expect(after.decidedAt).toBe(before.decidedAt);
+    expect(issuedAt(after)).toBeGreaterThanOrEqual(before.decidedAt);
+    expect(await canRerun(event.id, a.id)).toBe(false);
+    // And back to the best fit.
+    await pickOption(event.id, a.id, keys[0]);
+    expect(optionKey((await getResult(event.id, b.id))!.proposal!)).toBe(keys[0]);
+  });
+
+  it("is for the creator only, and only for options on the list", async () => {
+    const { a, b, c, event, keys } = await decidedPlan();
+    await expect(pickOption(event.id, b.id, keys[1])).rejects.toThrow("Only the person who created this plan");
+    await expect(pickOption(event.id, c.id, keys[1])).rejects.toThrow("Only the person who created this plan");
+    await expect(pickOption(event.id, a.id, "not-an-option")).rejects.toThrow("no longer one of the options");
+    expect(optionKey((await getResult(event.id, a.id))!.proposal!)).toBe(keys[0]);
+  });
+
+  it("refreshes the other members' pages", async () => {
+    const { a, b, event, keys } = await decidedPlan();
+    const before = await planPulse(event.id, b.id);
+    await pickOption(event.id, a.id, keys[1]);
+    expect(await planPulse(event.id, b.id)).not.toBe(before);
   });
 });

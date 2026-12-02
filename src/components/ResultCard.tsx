@@ -384,7 +384,7 @@ export function ResultCard({
             )}
           </ActionWindow>
         )}
-        <PlanOptions tiles={tiles} voting={voting} />
+        <PlanOptions tiles={tiles} voting={voting} planKey={result.proposal ? optionKey(result.proposal) : undefined} />
         {rerun && <div className="mt-3">{rerun}</div>}
       </div>
 

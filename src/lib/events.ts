@@ -19,6 +19,7 @@ import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./mem
 import { myMatches, myTrip } from "./my-matches";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
+import { optionKey } from "./option-votes";
 import type { Rides } from "./rides";
 import { appleMapsRoute, googleMapsRoute, unplacedRiders } from "./route-links";
 import { optimize } from "./optimizer";
@@ -93,6 +94,12 @@ export type StoredResult = Omit<NegotiationResult, "status"> & {
   places: Record<string, PlaceSummary>;
   decidedAt: number;
   /**
+   * When the creator last chose one of the options as the plan instead of the optimizer's pick
+   * (`pickOption`). Absent until they do. `decidedAt` stays the time the options were worked out,
+   * which is what "has anyone changed since" is measured against.
+   */
+  pickedAt?: number;
+  /**
    * "full": the round log with anonymous counts. "outcome": only the plan (or
    * that there is none) and how many rounds it took; see `forGroupSize`.
    */
@@ -166,7 +173,17 @@ export function forGroupSize(result: StoredResult): StoredResult {
     ...(result.noPlan === "no_candidates" ? { noPlan: result.noPlan } : {}),
     // Named by the people themselves (see `rides`), and only with a plan to ride to.
     ...(kept && result.rides ? { rides: result.rides } : {}),
+    ...(result.pickedAt !== undefined ? { pickedAt: result.pickedAt } : {}),
   };
+}
+
+/**
+ * When the plan as it stands was settled: the creator's choice of an option, or else the run.
+ * A ticket's calendar key and the calendar file's version follow it, so choosing another option
+ * retires the tickets for the old one and updates the event in calendars that have it.
+ */
+export function issuedAt(result: Pick<StoredResult, "decidedAt" | "pickedAt">): number {
+  return result.pickedAt ?? result.decidedAt;
 }
 
 export const TitleSchema = z.string().trim().min(1, "Give your plan a name").max(80, "Name is too long");
@@ -746,6 +763,40 @@ export async function planPulse(eventId: string, userId: string): Promise<string
   const row = rows[0];
   if (!row || !(row.mine === true || row.mine === "t" || row.mine === 1)) return null;
   return `${String(row.plan)}.${String(row.people)}`;
+}
+
+export const NOT_AN_OPTION = "That place is no longer one of the options";
+
+/**
+ * The creator makes one of the options on the list the plan (PlanOptions.tsx: "Go with this"),
+ * for instance the one the group liked most. Every option on the list works for the same number
+ * of people (optimizer.ts keeps only those), so the plan's status stays as it is. Who rides with
+ * whom is worked out again for the new place. The options, their order and everyone's likes are
+ * left as they are; running the plan again replaces the choice with the optimizer's.
+ */
+export async function pickOption(eventId: string, creatorId: string, key: string): Promise<StoredResult> {
+  await requireCreator(eventId, creatorId, "choose where the group goes");
+  const client = await db();
+  const { rows } = await client.execute({ sql: "SELECT result_json FROM events WHERE id = ?", args: [eventId] });
+  const raw = rows[0]?.result_json;
+  if (!raw) throw new AccessError(NOT_AN_OPTION);
+  const stored = upgradeResult(JSON.parse(decryptOrPlain(String(raw), scope.plan(eventId, "result"))));
+  const option = stored.status === "no_deal" ? undefined : stored.options?.find((o) => optionKey(o.proposal) === key);
+  if (!option) throw new AccessError(NOT_AN_OPTION);
+  let rides = stored.rides;
+  if (stored.rides) {
+    const { places } = await poolForEvent(eventId);
+    const place = places.find((p) => p.id === option.proposal.restaurantId);
+    rides = (await loadOptimizerInput(eventId)).rides(place?.location ?? null);
+  }
+  const result: StoredResult = { ...stored, proposal: option.proposal, pickedAt: Date.now() };
+  if (rides) result.rides = rides;
+  else delete result.rides;
+  await client.execute({
+    sql: "UPDATE events SET result_json = ? WHERE id = ?",
+    args: [encryptJson(result, scope.plan(eventId, "result")), eventId],
+  });
+  return forGroupSize(result);
 }
 
 /** Whether pressing "Re-run" would do anything: only once someone has changed an answer or joined. */

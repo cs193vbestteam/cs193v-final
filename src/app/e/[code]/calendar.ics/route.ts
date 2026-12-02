@@ -1,6 +1,6 @@
 import { calendarFileName, planCalendar } from "@/lib/calendar";
 import { isTicketKey } from "@/lib/crypto";
-import { AccessError, canRerun, getEventByCode, getResult, getTicketResult, listMembers } from "@/lib/events";
+import { AccessError, canRerun, getEventByCode, getResult, getTicketResult, issuedAt, listMembers } from "@/lib/events";
 import type { StoredResult } from "@/lib/events";
 import { getRestaurant } from "@/lib/restaurants";
 import { currentUser } from "@/lib/session";
@@ -43,7 +43,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
   // Or the holder of the ticket, by its key: good for the result it was made from and no other.
   if (!result && key) {
     const ticket = await getTicketResult(event.id);
-    if (ticket && isTicketKey(key, event.id, ticket.result.decidedAt)) ({ result, current } = ticket);
+    if (ticket && isTicketKey(key, event.id, issuedAt(ticket.result))) ({ result, current } = ticket);
   }
   const proposal = result && result.status !== "no_deal" ? result.proposal : null;
   if (!result || !proposal || !current) return notFound();
@@ -62,7 +62,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ code
     ...("address" in place && place.address ? { address: place.address } : {}),
     ...("mapsUrl" in place && place.mapsUrl ? { mapsUrl: place.mapsUrl } : {}),
     url: `${origin}/e/${code}`,
-    decidedAt: result.decidedAt,
+    decidedAt: issuedAt(result),
   });
   if (!file) return notFound();
 
