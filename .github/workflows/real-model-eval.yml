@@ -17,7 +17,7 @@ on:
       min_pass_rate:
         description: "Fail if the mean assistant case pass rate is below this % (0 = no threshold)"
         type: number
-        default: 0
+        default: 95
 
 # One at a time, and never cancel a run that is already paying for model calls.
 concurrency:
