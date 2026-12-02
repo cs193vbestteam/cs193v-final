@@ -386,6 +386,84 @@ export async function geocode(
   return pick?.location ? { lat: pick.location.latitude, lng: pick.location.longitude } : null;
 }
 
+/** One of Google's suggestions for what someone is typing as a plan's location. */
+export type LocationSuggestion = {
+  placeId: string;
+  /** The whole suggestion, as the field should read once it is picked: "Japantown, San Francisco, CA, USA". */
+  label: string;
+  /** Its first part, "Japantown", and the rest, "San Francisco, CA, USA", for showing them apart. */
+  main: string;
+  secondary: string;
+};
+
+/** A suggestion the person picked for a plan's location, and the autocomplete session it came from. */
+export type PickedPlace = { placeId: string; sessionToken?: string };
+
+/** An autocomplete session token: URL-safe, at most 36 characters, as Google asks. */
+export const SESSION_TOKEN = /^[A-Za-z0-9_-]{1,36}$/;
+
+/** Google's place ids: letters, digits, `-` and `_`. Anything else is not sent to Google. */
+export const PLACE_ID = /^[A-Za-z0-9_-]{10,300}$/;
+
+/**
+ * Suggestions for a plan's location as it is typed, by Places Autocomplete, leaning towards
+ * HOME_REGION like `geocode`. Picking one gives a place id, which `placeLocation` turns into
+ * coordinates, so the plan is searched where the person chose rather than wherever a text
+ * search of their words lands. `sessionToken` ties the keystrokes and the pick into one
+ * billed session.
+ */
+export async function suggestLocations(
+  input: string,
+  key: string,
+  sessionToken?: string,
+  fetcher: Fetcher = fetch,
+): Promise<LocationSuggestion[]> {
+  type Prediction = {
+    placeId?: string;
+    text?: { text?: string };
+    structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
+  };
+  const data = await postPlaces<{ suggestions?: { placePrediction?: Prediction }[] }>(
+    "places:autocomplete",
+    {
+      input,
+      locationBias: {
+        circle: { center: { latitude: HOME_REGION.lat, longitude: HOME_REGION.lng }, radius: 50_000 },
+      },
+      ...(sessionToken && SESSION_TOKEN.test(sessionToken) ? { sessionToken } : {}),
+    },
+    key,
+    "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat",
+    fetcher,
+  );
+  return (data.suggestions ?? []).flatMap(({ placePrediction: p }) => {
+    const label = p?.text?.text?.trim();
+    if (!p?.placeId || !PLACE_ID.test(p.placeId) || !label) return [];
+    const main = p.structuredFormat?.mainText?.text?.trim() || label;
+    return [{ placeId: p.placeId, label, main, secondary: p.structuredFormat?.secondaryText?.text?.trim() ?? "" }];
+  });
+}
+
+/** Where a place picked from `suggestLocations` is; null when Google no longer knows the id. */
+export async function placeLocation(
+  placeId: string,
+  key: string,
+  sessionToken?: string,
+  fetcher: Fetcher = fetch,
+): Promise<LatLng | null> {
+  if (!PLACE_ID.test(placeId)) return null;
+  const query =
+    sessionToken && SESSION_TOKEN.test(sessionToken) ? `?sessionToken=${encodeURIComponent(sessionToken)}` : "";
+  const res = await fetcher(`https://places.googleapis.com/v1/places/${placeId}${query}`, {
+    headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "location" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Places places/{id} ${res.status}`);
+  const data = (await res.json()) as { location?: { latitude: number; longitude: number } };
+  return data.location ? { lat: data.location.latitude, lng: data.location.longitude } : null;
+}
+
 /**
  * Places called `name` near a point, by Text Search. Used for a restaurant somebody asked for
  * by name that the searches by kind of food did not bring in. The search is biased to the
@@ -486,7 +564,7 @@ export type SeedCause = "no-location" | "no-key" | "not-found" | "too-few" | "er
 export const MIN_POOL = 5;
 
 /**
- * The pool a plan STARTS with: the location geocoded, then one general "restaurants nearby"
+ * The pool a plan STARTS with: the location geocoded (or the suggestion the person picked), then one general "restaurants nearby"
  * search. More is fetched once the group has said what it wants (pool-extend.ts, #101). Falls
  * back to the seed when there is no key, the place can't be found, or fewer than MIN_POOL
  * restaurants map cleanly.
@@ -495,12 +573,16 @@ export async function resolvePool(
   location: string | null,
   key = process.env.GOOGLE_PLACES_API_KEY,
   fetcher: Fetcher = fetch,
+  /** The place the person picked from the suggestions for `location`, when they picked one. */
+  picked?: PickedPlace | null,
 ): Promise<ResolvedPool> {
   const where = location?.trim() || null;
   if (!where) return { source: "seed", location: null, reason: "no location given", cause: "no-location" };
   if (!key) return { source: "seed", location: where, reason: "no GOOGLE_PLACES_API_KEY", cause: "no-key" };
   try {
-    const center = await geocode(where, key, fetcher);
+    const center = picked
+      ? await placeLocation(picked.placeId, key, picked.sessionToken, fetcher)
+      : await geocode(where, key, fetcher);
     if (!center) return { source: "seed", location: where, reason: "location not found", cause: "not-found" };
     const restaurants = toPlaces(await nearbyRestaurants(center, key, 5000, fetcher), center);
     const usable = restaurants.filter(hasLegacyCuisine).length;
