@@ -35,7 +35,12 @@ export const meal: Scenario = {
     const restaurants = pool.restaurants.map((r) => openOn(r, date)).filter((r) => r.open.length > 0);
     const usable = restaurants.filter(hasLegacyCuisine).length;
     if (usable < MIN_POOL)
-      return { source: "seed", location: pool.location, reason: `only ${usable} places open on ${date}` };
+      return {
+        source: "seed",
+        location: pool.location,
+        reason: `only ${usable} places open on ${date}`,
+        cause: "too-few",
+      };
     return { ...pool, restaurants };
   },
 
