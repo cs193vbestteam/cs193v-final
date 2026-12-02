@@ -28,8 +28,8 @@ export const meal: Scenario = {
 
   seedPool: RESTAURANTS,
   // The local Yelp dataset, when configured, comes first: it is free and offline (yelp-pool.ts).
-  async resolvePool(location, date) {
-    const pool = (await resolveYelpPool(location)) ?? (await resolvePool(location));
+  async resolvePool(location, date, picked) {
+    const pool = (await resolveYelpPool(location)) ?? (await resolvePool(location, undefined, undefined, picked));
     if (pool.source === "seed") return pool;
     // A place that cannot take any start time on the plan's date is not a candidate for this plan.
     const restaurants = pool.restaurants.map((r) => openOn(r, date)).filter((r) => r.open.length > 0);

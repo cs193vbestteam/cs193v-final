@@ -1,6 +1,7 @@
 "use client";
 
 import { InfoTip } from "@/components/InfoTip";
+import { LocationField } from "@/components/LocationField";
 import { useActionState, useState } from "react";
 import { createEventAction } from "@/app/actions";
 import { formatPlanDate } from "@/lib/plan-date";
@@ -12,6 +13,7 @@ export function CreateEventForm({
   sizes,
   defaultSize,
   realPlaces,
+  suggest = false,
 }: {
   minDate: string;
   maxDate: string;
@@ -20,6 +22,8 @@ export function CreateEventForm({
   defaultSize: number;
   /** Whether a plan with a location gets real restaurants here. Decides what the form promises. */
   realPlaces: boolean;
+  /** Whether Google can suggest places as the location is typed. */
+  suggest?: boolean;
 }) {
   const [state, action, pending] = useActionState(createEventAction, {});
   // Held here because the ticket beside the form shows them as they are typed, and because
@@ -74,18 +78,7 @@ export function CreateEventForm({
           <label htmlFor="plan-location" className="label">
             Near where{realPlaces ? "" : " (optional)"}
           </label>
-          <input
-            id="plan-location"
-            className="input"
-            name="location"
-            placeholder="e.g. Palo Alto"
-            maxLength={120}
-            autoComplete="off"
-            value={location}
-            onChange={(e) => setLocation(e.target.value)}
-            // With real places switched on, a plan without a place would quietly use made-up ones.
-            required={realPlaces}
-          />
+          <LocationField value={location} onChange={setLocation} suggest={suggest} required={realPlaces} />
         </div>
 
         <div>

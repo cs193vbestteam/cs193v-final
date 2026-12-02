@@ -327,6 +327,37 @@ describe("candidate pool per plan", () => {
     });
   });
 
+  it("searches the suggestion picked in the form, by its place id", async () => {
+    process.env.GOOGLE_PLACES_API_KEY = "k";
+    const calls: { url: string; body?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(url), body: init?.body ? String(init.body) : undefined });
+        if (String(url).includes("/places/ChIJ_japantown_sf"))
+          return Response.json({ location: { latitude: 37.785, longitude: -122.4294 } });
+        return Response.json({ places: [] });
+      }),
+    );
+    try {
+      const a = await makeUser("Alice");
+      const picked = { placeId: "ChIJ_japantown_sf", sessionToken: "tok123" };
+      // The fixture has no restaurants there, so the plan is refused; what matters is where it looked.
+      await expect(
+        createEvent(a.id, "Dinner", "Japantown, San Francisco, CA, USA", "meal", undefined, undefined, 0, picked),
+      ).rejects.toThrow(/too few restaurants/);
+      expect(calls[0].url).toContain("/places/ChIJ_japantown_sf?sessionToken=tok123");
+      expect(calls.some((c) => c.url.includes("searchText"))).toBe(false);
+      expect(JSON.parse(calls[1].body!).locationRestriction.circle.center).toEqual({
+        latitude: 37.785,
+        longitude: -122.4294,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.GOOGLE_PLACES_API_KEY;
+    }
+  });
+
   it("rejects an absurdly long location", async () => {
     const a = await makeUser("Alice");
     await expect(createEvent(a.id, "Dinner", "x".repeat(121))).rejects.toThrow();

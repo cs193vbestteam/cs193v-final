@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import { headers } from "next/headers";
 import { AuthError, authenticate, checkIpLimit, createGuest, createUser, upgradeGuest } from "@/lib/auth";
 import type { MissingField } from "@/lib/constraints";
@@ -28,6 +28,8 @@ import {
   setReady,
   planPulse,
 } from "@/lib/events";
+import { SESSION_TOKEN, suggestLocations, type LocationSuggestion, type PickedPlace } from "@/lib/places";
+import { hit, LIMITS, rateKey } from "@/lib/ratelimit";
 import { planDateSchema } from "@/lib/plan-date";
 import { DEFAULT_SCENARIO, ScenarioIdSchema, scenarioFor } from "@/lib/scenario";
 import { planCodeFrom } from "@/lib/plan-code";
@@ -122,6 +124,37 @@ export async function logoutAction() {
   redirect("/login");
 }
 
+/** The suggestion picked for the location, if the form says one was. createEvent checks the values. */
+function pickedPlace(form: FormData): PickedPlace | null {
+  const placeId = String(form.get("placeId") ?? "");
+  if (!placeId) return null;
+  return { placeId, sessionToken: String(form.get("placeSession") ?? "") || undefined };
+}
+
+const SuggestInput = z.object({
+  input: z.string().trim().min(2).max(120),
+  sessionToken: z.string().regex(SESSION_TOKEN),
+});
+
+/**
+ * Google's suggestions for what is being typed into a new plan's location. Quietly empty when
+ * there is no Places key, the person has asked for too many, or Google is unreachable: the
+ * field still takes free text, which is looked up when the plan is created.
+ */
+export async function suggestLocationsAction(input: string, sessionToken: string): Promise<LocationSuggestion[]> {
+  const user = await requireUser();
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  const parsed = SuggestInput.safeParse({ input, sessionToken });
+  if (user.guest || !key || !parsed.success) return [];
+  if (!(await hit(rateKey.suggest(user.id), LIMITS.suggestPerUser)).allowed) return [];
+  try {
+    return await suggestLocations(parsed.data.input, key, parsed.data.sessionToken);
+  } catch (err) {
+    console.error("Could not suggest locations:", (err as Error).message);
+    return [];
+  }
+}
+
 export async function createEventAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
   // A guest cannot come back from another browser, so a plan they made could be left with nobody able to manage it.
@@ -140,6 +173,7 @@ export async function createEventAction(_: FormState, form: FormData): Promise<F
         date,
         PlanSizeSchema.parse(form.get("maxMembers") ?? DEFAULT_PLAN_SIZE),
         DecideAfterSchema.parse(form.get("decideAfter") ?? 0),
+        pickedPlace(form),
       )
     ).inviteCode;
   } catch (err) {
