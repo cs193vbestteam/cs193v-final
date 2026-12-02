@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createUser } from "@/lib/auth";
 import { db, resetDbForTests } from "@/lib/db";
 import {
@@ -287,6 +287,44 @@ describe("candidate pool per plan", () => {
     const { poolForEvent } = await import("@/lib/pool");
     expect((await poolForEvent(e.id)).source).toBe("seed");
     expect((await listMyEvents(a.id))[0]).toMatchObject({ location: "Palo Alto, CA", poolSource: "seed" });
+  });
+
+  describe("a location that cannot be searched", () => {
+    const answer = (body: unknown, status = 200) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(JSON.stringify(body), { status })),
+      );
+    beforeEach(() => {
+      process.env.GOOGLE_PLACES_API_KEY = "k";
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete process.env.GOOGLE_PLACES_API_KEY;
+    });
+
+    // A plan "near San Francisco Japantown" whose location Google did not find was quietly given
+    // the seed: made-up places on the Stanford campus, so it recommended places by Stanford.
+    it("refuses the plan instead of putting it on the Stanford campus", async () => {
+      answer({ places: [] });
+      const a = await makeUser("Alice");
+      await expect(createEvent(a.id, "Dinner", "san francisco japan town")).rejects.toThrow(AccessError);
+      await expect(createEvent(a.id, "Dinner", "san francisco japan town")).rejects.toThrow(
+        /couldn't find "san francisco japan town" on the map/,
+      );
+      expect(await listMyEvents(a.id)).toEqual([]);
+    });
+
+    it("says so when there are too few restaurants there, or Google is unreachable", async () => {
+      const a = await makeUser("Alice");
+      answer({ places: [{ location: { latitude: 37.785, longitude: -122.43 }, types: ["neighborhood"] }] });
+      await expect(createEvent(a.id, "Dinner", "Japantown, San Francisco")).rejects.toThrow(
+        /too few restaurants near "Japantown, San Francisco"/,
+      );
+      answer("nope", 500);
+      await expect(createEvent(a.id, "Dinner", "Japantown, San Francisco")).rejects.toThrow(/look up restaurants/);
+      expect(await listMyEvents(a.id)).toEqual([]);
+    });
   });
 
   it("rejects an absurdly long location", async () => {

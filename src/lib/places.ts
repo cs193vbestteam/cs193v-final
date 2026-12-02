@@ -468,7 +468,19 @@ export type ResolvedPool =
     }
   /** Local development only: the Yelp Open Dataset on disk (yelp-pool.ts). */
   | { source: "yelp"; location: string; center: LatLng; restaurants: Place[] }
-  | { source: "seed"; location: string | null; reason: string };
+  | {
+      source: "seed";
+      location: string | null;
+      reason: string;
+      /**
+       * Why there are no real places. Only "no-location" and "no-key" mean the seed is what the
+       * plan should use; the others mean a location was given but could not be searched, and the
+       * seed (made-up places on the Stanford campus) would quietly put the plan somewhere else.
+       */
+      cause: SeedCause;
+    };
+
+export type SeedCause = "no-location" | "no-key" | "not-found" | "too-few" | "error";
 
 /** Fewer usable places than this and the plan uses the seed instead. */
 export const MIN_POOL = 5;
@@ -485,16 +497,17 @@ export async function resolvePool(
   fetcher: Fetcher = fetch,
 ): Promise<ResolvedPool> {
   const where = location?.trim() || null;
-  if (!where) return { source: "seed", location: null, reason: "no location given" };
-  if (!key) return { source: "seed", location: where, reason: "no GOOGLE_PLACES_API_KEY" };
+  if (!where) return { source: "seed", location: null, reason: "no location given", cause: "no-location" };
+  if (!key) return { source: "seed", location: where, reason: "no GOOGLE_PLACES_API_KEY", cause: "no-key" };
   try {
     const center = await geocode(where, key, fetcher);
-    if (!center) return { source: "seed", location: where, reason: "location not found" };
+    if (!center) return { source: "seed", location: where, reason: "location not found", cause: "not-found" };
     const restaurants = toPlaces(await nearbyRestaurants(center, key, 5000, fetcher), center);
     const usable = restaurants.filter(hasLegacyCuisine).length;
-    if (usable < MIN_POOL) return { source: "seed", location: where, reason: `only ${usable} usable places nearby` };
+    if (usable < MIN_POOL)
+      return { source: "seed", location: where, reason: `only ${usable} usable places nearby`, cause: "too-few" };
     return { source: "places", location: where, center, restaurants };
   } catch (err) {
-    return { source: "seed", location: where, reason: (err as Error).message };
+    return { source: "seed", location: where, reason: (err as Error).message, cause: "error" };
   }
 }
