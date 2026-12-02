@@ -1,0 +1,98 @@
+# Runs the assistant's evals against the real model (#102). Started by hand from the Actions tab,
+# never on push or pull requests: each run costs money, the model's output varies, and it needs a
+# real key. Uses the CI-only ANTHROPIC_API_KEY secret (its own low spend cap). One run is about
+# 150 model turns. See AI-EVALS.md.
+name: Real-model eval
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: "How many times to run the eval suite (1-5)"
+        type: number
+        default: 3
+      model:
+        description: "Model id (leave empty for the app's default)"
+        type: string
+        default: ""
+      min_pass_rate:
+        description: "Fail if the mean assistant case pass rate is below this % (0 = no threshold)"
+        type: number
+        default: 0
+
+# One at a time, and never cancel a run that is already paying for model calls.
+concurrency:
+  group: real-model-eval
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    name: Assistant evals against the real model
+    # Never in a fork, which has no business spending this key.
+    if: github.repository == 'cs193vbestteam/cs193v-final'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Run the eval suite
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          RUNS: ${{ inputs.runs }}
+          MODEL: ${{ inputs.model }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::The ANTHROPIC_API_KEY secret is not set, so there is no model to evaluate."
+            exit 1
+          fi
+          if ! [[ "$RUNS" =~ ^[1-5]$ ]]; then
+            echo "::error::runs must be a whole number from 1 to 5, got '$RUNS'."
+            exit 1
+          fi
+          if [ -n "$MODEL" ]; then
+            if ! [[ "$MODEL" =~ ^[A-Za-z0-9._:-]+$ ]]; then
+              echo "::error::model must be a model id, got '$MODEL'."
+              exit 1
+            fi
+            export ANTHROPIC_MODEL="$MODEL"
+          fi
+          for i in $(seq 1 "$RUNS"); do
+            echo "::group::Run $i of $RUNS"
+            # A run exits 1 on any violation; keep going so every run is summarised.
+            npm run sim:extract -- --llm --out "sim/out/ci/run-$i" || echo "run $i exited with $?"
+            echo "::endgroup::"
+          done
+
+      - name: Summarise pass rates and run-to-run variance
+        if: always()
+        env:
+          RUNS: ${{ inputs.runs }}
+          MIN_PASS_RATE: ${{ inputs.min_pass_rate }}
+        run: |
+          dirs=()
+          for i in $(seq 1 "$RUNS"); do dirs+=("sim/out/ci/run-$i"); done
+          set +e
+          npx tsx sim/extract-eval-summary.ts --min-pass-rate "$MIN_PASS_RATE" "${dirs[@]}" > summary.md
+          status=$?
+          set -e
+          cat summary.md >> "$GITHUB_STEP_SUMMARY"
+          cat summary.md
+          exit $status
+
+      - name: Upload the reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: real-model-eval-reports
+          path: sim/out/ci/
+          if-no-files-found: ignore
+          retention-days: 30

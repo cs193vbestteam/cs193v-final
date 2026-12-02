@@ -71,4 +71,20 @@ These numbers were checked against the saved JSON reports. The latest report's a
 
 For this checkpoint, our target is a full pass of the current assistant suite, 23/23 off-topic rejections, no false rejections, no fallback calls, and no detected violations. The latest saved run meets that target.
 
-We chose this bar because it covers the preference records used by the optimizer and the attacks we explicitly tested. It is enough for our checkpoint demo, not evidence that arbitrary conversations always work. Nine older-field mismatches remain, including old question-order assumptions, cuisine definitions, and budget/time interpretation errors. We still need outside-user inputs and repeated runs of the latest version. The eval is currently manual.
+We chose this bar because it covers the preference records used by the optimizer and the attacks we explicitly tested. It is enough for our checkpoint demo, not evidence that arbitrary conversations always work. Nine older-field mismatches remain, including old question-order assumptions, cuisine definitions, and budget/time interpretation errors. We still need outside-user inputs and repeated runs of the latest version.
+
+## Running it from CI (#102)
+
+The real-model eval also runs in GitHub Actions, but only when someone starts it: Actions → **Real-model eval** → **Run workflow** (`.github/workflows/real-model-eval.yml`). It never runs on pushes or pull requests, because every run costs money, the model's output varies from run to run, and it needs a real key.
+
+- **Inputs.** `runs` (1–5, default 3) is how many times the whole suite runs back to back. `model` overrides `ANTHROPIC_MODEL`; leave it empty to use the app's default. `min_pass_rate` fails the job when the mean assistant case pass rate across runs is below that percentage; it is 0 (no threshold) until the first real runs tell us where to put it.
+- **Key.** It uses the `ANTHROPIC_API_KEY` repository secret, a CI-only key with its own low spend cap, separate from the development and production keys. The key is only given to the step that calls the model, and the workflow never prints it. It does not run in forks.
+- **Output.** The job summary has, for each run and as mean, range and standard deviation between runs: overall rates (assistant cases and state checks, off-topic refusals, false refusals, the older cases' comparable fields), the pass rate for each kind of assistant case, and for each off-topic category. It also lists fallback turns and violations per run. The raw `report.json` and `report.md` of every run are attached as the `real-model-eval-reports` artifact for 30 days.
+- **Fails when** a run leaves no report, a run records a violation, every model call in a run fell back to the rule-based reader (for example a bad key), or the threshold above is missed. A run with some fallback turns still counts, but the summary shows how many, since those answers are not the model's.
+
+To summarise local runs the same way: `npx tsx sim/extract-eval-summary.ts DIR...`, one `--out` folder per run.
+
+### CI results
+
+_Not run yet. Pass rates and run-to-run variance from the first workflow runs go here (date, commit, model, number of runs, and the link to the Actions run)._
+
