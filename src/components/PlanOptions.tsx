@@ -2,7 +2,7 @@
 
 import { useOptimistic, useRef, useState, useTransition } from "react";
 import { voteOptionAction } from "@/app/actions";
-import { byVotes, nextVote, NO_VOTES, withVote, type OptionVotes, type Vote, type VoteCount } from "@/lib/option-votes";
+import { byVotes, nextVote, NO_VOTES, withVote, type OptionVotes, type Vote } from "@/lib/option-votes";
 import type { ReserveInfo } from "@/lib/reserve";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 
@@ -27,58 +27,37 @@ export type OptionTile = {
 /** What the list needs to let this viewer vote: which plan, and the counts and their own votes now. */
 export type Voting = { eventId: string; inviteCode: string; votes: OptionVotes };
 
-function Arrow({ up }: { up: boolean }) {
-  return (
-    <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-      <path d={up ? "M3.5 10 8 5.5l4.5 4.5" : "M3.5 6 8 10.5 12.5 6"} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 /**
- * Up and down for one option, each with how many members pressed it. Never who: the counts are all
- * anyone is sent. The viewer's own vote is the pressed button.
+ * A like for one option, with how many members liked it. Never who: the count is all anyone is
+ * sent. Pressed when the viewer liked it; pressing again takes the like back.
  */
-function VoteButtons({
+function LikeButton({
   name,
   count,
-  mine,
+  liked,
   busy,
-  onVote,
+  onLike,
 }: {
   name: string;
-  count: VoteCount | undefined;
-  mine: Vote | undefined;
+  count: number;
+  liked: boolean;
   busy: boolean;
-  onVote: (pressed: Vote) => void;
+  onLike: () => void;
 }) {
-  const base =
-    "flex min-h-9 min-w-12 items-center justify-center gap-1 rounded-lg border px-2 font-mono text-sm tabular-nums transition-colors disabled:cursor-wait";
   return (
-    <div className="flex shrink-0 flex-col gap-1.5" role="group" aria-label={`Votes for ${name}`}>
-      <button
-        type="button"
-        aria-pressed={mine === 1}
-        aria-label={`Vote ${name} up, ${count?.up ?? 0} so far`}
-        disabled={busy}
-        onClick={() => onVote(1)}
-        className={`${base} ${mine === 1 ? "border-moss bg-moss text-surface" : "border-line-strong text-ink-2 hover:border-moss hover:text-moss"}`}
-      >
-        <Arrow up />
-        {count?.up ?? 0}
-      </button>
-      <button
-        type="button"
-        aria-pressed={mine === -1}
-        aria-label={`Vote ${name} down, ${count?.down ?? 0} so far`}
-        disabled={busy}
-        onClick={() => onVote(-1)}
-        className={`${base} ${mine === -1 ? "border-seal-ink bg-seal-ink text-surface" : "border-line-strong text-ink-2 hover:border-seal-ink hover:text-seal-ink"}`}
-      >
-        <Arrow up={false} />
-        {count?.down ?? 0}
-      </button>
-    </div>
+    <button
+      type="button"
+      aria-pressed={liked}
+      aria-label={`Like ${name}, ${count} so far`}
+      disabled={busy}
+      onClick={onLike}
+      className={`flex min-h-9 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border px-2 font-mono text-sm tabular-nums transition-colors disabled:cursor-wait ${liked ? "border-moss bg-moss text-surface" : "border-line-strong text-ink-2 hover:border-moss hover:text-moss"}`}
+    >
+      <svg aria-hidden viewBox="0 0 16 16" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
+        <path d="M3.5 10 8 5.5l4.5 4.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      {count}
+    </button>
   );
 }
 
@@ -114,8 +93,8 @@ function flagFor(kind: string): string | null {
  * one tile each. The window is a native <dialog>, so Escape and the backdrop close it and the page
  * behind it cannot be clicked while it is open.
  *
- * With `voting`, each member can vote each option up or down, and the list is ordered by net votes,
- * best fit for the group first among equals. A vote shows at once and is then saved; the page is
+ * With `voting`, each member can like each option, and the list is ordered by likes, best fit for
+ * the group first among equals. A like shows at once and is then saved; the page is
  * re-rendered with everyone's counts when the server has it.
  */
 export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; sentence?: string; voting?: Voting }) {
@@ -128,9 +107,9 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   const [error, setError] = useState<string | null>(null);
   if (tiles.length === 0) return null;
 
-  const vote = (key: string, pressed: Vote) => {
+  const like = (key: string) => {
     if (!voting) return;
-    const next = nextVote(votes.mine[key], pressed);
+    const next = nextVote(votes.mine[key], 1) === 1 ? 1 : null;
     setError(null);
     startVote(async () => {
       showVote({ key, vote: next });
@@ -140,8 +119,9 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
   };
   // Each tile keeps where the optimizer put it (`fit`), so the best fit is still named after votes move it.
   const fitted = tiles.map((t, fit) => ({ ...t, fit }));
-  const ordered = voting ? byVotes(fitted, votes.counts) : fitted;
-  const anyVotes = Object.values(votes.counts).some((c) => c.up + c.down > 0);
+  // Ordered by likes alone: down votes are not offered, so none count.
+  const likes = Object.fromEntries(Object.entries(votes.counts).map(([k, c]) => [k, { up: c.up, down: 0 }]));
+  const ordered = voting ? byVotes(fitted, likes) : fitted;
   return (
     <>
       {/* One of the outlined buttons beside a settled plan (ResultCard.tsx), all the same size. */}
@@ -162,13 +142,8 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
               <p className="mt-1 text-sm text-ink-2">
                 {tiles.length === 1
                   ? "One place works for the group."
-                  : `${tiles.length} places that work for the group, ${anyVotes ? "most votes first" : "best fit first"}.`}
+                  : `${tiles.length} places that work for the group, best fit first.`}
               </p>
-              {voting && (
-                <p className="mt-1 text-xs text-ink-3">
-                  Vote each place up or down. Everyone sees the counts, never who voted.
-                </p>
-              )}
             </div>
             <button type="button" className="btn-ghost btn-sm shrink-0" onClick={() => dialog.current?.close()}>
               Close
@@ -242,12 +217,12 @@ export function PlanOptions({ tiles, sentence, voting }: { tiles: OptionTile[]; 
                     {t.reserve && <ReserveLinks info={t.reserve} className="mt-1" />}
                   </div>
                   {voting && (
-                    <VoteButtons
+                    <LikeButton
                       name={t.name}
-                      count={votes.counts[t.key]}
-                      mine={votes.mine[t.key]}
+                      count={votes.counts[t.key]?.up ?? 0}
+                      liked={votes.mine[t.key] === 1}
                       busy={busy}
-                      onVote={(pressed) => vote(t.key, pressed)}
+                      onLike={() => like(t.key)}
                     />
                   )}
                 </div>
