@@ -15,8 +15,8 @@ import { optionKey, type OptionVotes, type Vote, type VoteCount } from "./option
  * dropped the next time that member votes.
  */
 
-/** What a vote request may carry: up, down, or null to take a vote back. */
-export const VoteSchema = z.union([z.literal(1), z.literal(-1), z.null()]);
+/** What a vote request may carry: a like, or null to take it back. Down votes are not offered (yet). */
+export const VoteSchema = z.union([z.literal(1), z.null()]);
 export const OptionKeySchema = z.string().min(1).max(200);
 
 type MyVotes = Record<string, Vote>;
