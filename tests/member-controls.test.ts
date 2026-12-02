@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { ZodError } from "zod";
-import { createUser } from "@/lib/auth";
+import { createGuest, createUser } from "@/lib/auth";
 import { db, resetDbForTests } from "@/lib/db";
 import {
   AccessError,
-  DEFAULT_PLAN_SIZE,
-  MAX_PLAN_SIZE,
+  PLAN_MEMBER_CAP,
   createEvent,
   getEventByCode,
   getMyMessages,
@@ -15,10 +13,9 @@ import {
   removeMember,
   resetInviteCode,
   sendMessage,
-  setMaxMembers,
 } from "@/lib/events";
 
-/** What the plan's creator controls (#119): who is in it, the invite link, and how many people fit. */
+/** What the plan's creator controls (#119): who is in it and the invite link. How many fit is fixed (#337). */
 
 beforeEach(async () => {
   delete process.env.ANTHROPIC_API_KEY; // deterministic rule-based extractor
@@ -33,74 +30,60 @@ const count = async (sql: string, ...args: unknown[]) => Number((await (await db
 const names = async (eventId: string, viewerId: string) =>
   (await listMembers(eventId, viewerId)).map((m) => m.displayName);
 
-async function plan(size?: number) {
+async function plan() {
   const a = await makeUser("Alice");
   const b = await makeUser("Bob");
-  const event = await createEvent(a.id, "Dinner", null, undefined, undefined, size);
+  const event = await createEvent(a.id, "Dinner");
   return { a, b, event };
 }
 
 describe("how many people fit", () => {
-  it("is what the creator chose, and a default when they chose nothing", async () => {
-    expect((await plan(5)).event.maxMembers).toBe(5);
-    const { event } = await plan();
-    expect(event.maxMembers).toBe(DEFAULT_PLAN_SIZE);
-    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBe(DEFAULT_PLAN_SIZE);
-  });
+  // Fills a plan up to `size` people, the creator included, with guests.
+  async function fill(event: { inviteCode: string }, size: number, already = 1) {
+    for (let i = already; i < size; i++)
+      await joinEvent(event.inviteCode, (await createGuest({ displayName: `G${i}` })).id);
+  }
 
-  it("refuses a size outside the allowed range", async () => {
-    const a = await makeUser("Alice");
-    for (const size of [1, 0, -3, MAX_PLAN_SIZE + 1, 2.5]) {
-      await expect(createEvent(a.id, "Dinner", null, undefined, undefined, size)).rejects.toBeInstanceOf(ZodError);
-    }
+  it("is not something the creator chooses", async () => {
+    const { event } = await plan();
+    expect(event).not.toHaveProperty("maxMembers");
+    expect(await getEventByCode(event.inviteCode)).not.toHaveProperty("maxMembers");
   });
 
   it("turns away whoever comes after the last place is taken", async () => {
-    const { a, b, event } = await plan(2);
-    await joinEvent(event.inviteCode, b.id);
+    const { a, event } = await plan();
+    await fill(event, PLAN_MEMBER_CAP);
     const late = await makeUser("Carol");
     await expect(joinEvent(event.inviteCode, late.id)).rejects.toThrow(/full/);
-    expect(await names(event.id, a.id)).toEqual(["Alice", "Bob"]);
+    expect(await names(event.id, a.id)).toHaveLength(PLAN_MEMBER_CAP);
     expect(await count("SELECT COUNT(*) AS n FROM messages WHERE user_id = ?", late.id)).toBe(0);
   });
 
   it("still lets someone already in a full plan open it again", async () => {
-    const { b, event } = await plan(2);
+    const { b, event } = await plan();
     await joinEvent(event.inviteCode, b.id);
+    await fill(event, PLAN_MEMBER_CAP, 2);
     await expect(joinEvent(event.inviteCode, b.id)).resolves.toMatchObject({ id: event.id });
   });
 
   it("gives the last place to exactly one of two people who ask at once", async () => {
-    const { a, b, event } = await plan(2);
+    const { a, b, event } = await plan();
+    await fill(event, PLAN_MEMBER_CAP - 1);
     const c = await makeUser("Carol");
     const results = await Promise.allSettled([joinEvent(event.inviteCode, b.id), joinEvent(event.inviteCode, c.id)]);
     expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
-    expect(await names(event.id, a.id)).toHaveLength(2);
+    expect(await names(event.id, a.id)).toHaveLength(PLAN_MEMBER_CAP);
   });
 
-  it("can be raised by the creator to let the next person in", async () => {
-    const { a, b, event } = await plan(2);
+  it("makes room when the creator removes someone", async () => {
+    const { a, b, event } = await plan();
     await joinEvent(event.inviteCode, b.id);
+    await fill(event, PLAN_MEMBER_CAP, 2);
     const c = await makeUser("Carol");
-    await setMaxMembers(event.id, a.id, 3);
+    await expect(joinEvent(event.inviteCode, c.id)).rejects.toThrow(/full/);
+    await removeMember(event.id, a.id, b.id);
     await joinEvent(event.inviteCode, c.id);
-    expect(await names(event.id, a.id)).toEqual(["Alice", "Bob", "Carol"]);
-  });
-
-  it("cannot go below the number of people already in the plan", async () => {
-    const { a, b, event } = await plan(4);
-    await joinEvent(event.inviteCode, b.id);
-    const c = await makeUser("Carol");
-    await joinEvent(event.inviteCode, c.id);
-    await expect(setMaxMembers(event.id, a.id, 2)).rejects.toThrow(/3 people are already in this plan/);
-    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBe(4);
-  });
-
-  it("can only be changed by the creator", async () => {
-    const { b, event } = await plan(4);
-    await joinEvent(event.inviteCode, b.id);
-    await expect(setMaxMembers(event.id, b.id, 10)).rejects.toBeInstanceOf(AccessError);
-    expect((await getEventByCode(event.inviteCode))?.maxMembers).toBe(4);
+    expect(await names(event.id, a.id)).toContain("Carol");
   });
 });
 

@@ -1,6 +1,5 @@
 "use client";
 
-import { InfoTip } from "@/components/InfoTip";
 import { LocationField } from "@/components/LocationField";
 import { useActionState, useState } from "react";
 import { createEventAction } from "@/app/actions";
@@ -10,16 +9,11 @@ import { formatPlanDate } from "@/lib/plan-date";
 export function CreateEventForm({
   minDate,
   maxDate,
-  sizes,
-  defaultSize,
   realPlaces,
   suggest = false,
 }: {
   minDate: string;
   maxDate: string;
-  /** How many people the plan may take: the choices, and the one selected to begin with. */
-  sizes: number[];
-  defaultSize: number;
   /** Whether a plan with a location gets real restaurants here. Decides what the form promises. */
   realPlaces: boolean;
   /** Whether Google can suggest places as the location is typed. */
@@ -31,10 +25,7 @@ export function CreateEventForm({
   const [title, setTitle] = useState("");
   const [location, setLocation] = useState("");
   const [date, setDate] = useState(minDate);
-  const [size, setSize] = useState(defaultSize);
 
-  const smallest = sizes[0];
-  const largest = sizes[sizes.length - 1];
   const validDate = /^\d{4}-\d{2}-\d{2}$/.test(date);
 
   return (
@@ -82,67 +73,6 @@ export function CreateEventForm({
         </div>
 
         <div>
-          <div className="flex items-center gap-1">
-            <label htmlFor="plan-size" className="label !mb-0">
-              Maximum group size
-            </label>
-            {/* A tester read the size as the number of people a plan needs, and doubted two could finish one (#155). */}
-            <InfoTip label="About group size">A limit, not a target. Two people are enough for a plan.</InfoTip>
-          </div>
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              className="size-step"
-              aria-label="One fewer person"
-              disabled={size <= smallest}
-              onClick={() => setSize((n) => Math.max(smallest, n - 1))}
-            >
-              <svg aria-hidden viewBox="0 0 16 16" width="16" height="16">
-                <path d="M3.5 8h9" />
-              </svg>
-            </button>
-            {/* The number on two rolling tiles. The slider beside it carries the value and its name. */}
-            <span aria-hidden className="odometer">
-              {[Math.floor(size / 10), size % 10].map((digit, place) => (
-                <span key={place} className="odometer-tile">
-                  <span className="odometer-reel" style={{ "--digit": digit } as React.CSSProperties}>
-                    {Array.from({ length: 10 }, (_, n) => (
-                      <span key={n}>{n}</span>
-                    ))}
-                  </span>
-                </span>
-              ))}
-            </span>
-            <button
-              type="button"
-              className="size-step"
-              aria-label="One more person"
-              disabled={size >= largest}
-              onClick={() => setSize((n) => Math.min(largest, n + 1))}
-            >
-              <svg aria-hidden viewBox="0 0 16 16" width="16" height="16">
-                <path d="M3.5 8h9M8 3.5v9" />
-              </svg>
-            </button>
-            <input
-              id="plan-size"
-              className="size-range min-w-0 flex-1"
-              type="range"
-              name="maxMembers"
-              min={smallest}
-              max={largest}
-              step={1}
-              value={size}
-              onChange={(e) => setSize(Number(e.target.value))}
-              aria-valuetext={`${size} people`}
-              style={
-                { "--fill": `${((size - smallest) / Math.max(1, largest - smallest)) * 100}%` } as React.CSSProperties
-              }
-            />
-          </div>
-        </div>
-
-        <div>
           <label htmlFor="plan-decide" className="label">
             Settle the plan
           </label>
@@ -180,14 +110,9 @@ export function CreateEventForm({
             </dl>
           </div>
           <div className="plan-ticket-stub">
-            <p className="plan-ticket-eyebrow">Admit</p>
-            <p className="plan-ticket-count">
-              <span key={size} className="size-roll">
-                {size}
-              </span>
-            </p>
-            <p className="plan-ticket-eyebrow">at most</p>
-            <p className="plan-ticket-code">••••••••</p>
+            {/* The six-digit code the plan gets once it is made. No size: a plan has no limit to choose (#337). */}
+            <p className="plan-ticket-eyebrow">Code</p>
+            <p className="mt-2 font-mono text-sm tracking-normal text-seal-bright">••• •••</p>
           </div>
         </div>
         <button className="btn btn-lg w-full" disabled={pending}>

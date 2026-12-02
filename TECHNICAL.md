@@ -6,7 +6,7 @@ How Settle is put together: the main pieces, the services behind them, what is s
 
 Settle helps a group pick a restaurant and a time for a meal without anyone saying their budget out loud. Each person talks to their own private assistant. When everyone is done, a program scores every option and picks the plan.
 
-1. **The website.** Someone signs up, starts a plan (name, location, date, group size) and shares the invite link. Friends open it and join.
+1. **The website.** Someone signs up, starts a plan (name, location, date) and shares the invite link. Friends open it and join.
 2. **The private chat.** Each person has a chat only they can see. They type things like "Saturday night only, under $40, no spicy".
 3. **The assistant.** Claude records what the person said in a fixed format: times, budget, travel, diet, cuisines, kind of place, and restaurants they name. Each wish is marked mild, strong or must. If the call to Claude fails or a spending limit is reached, a rule-based reader in plain code answers instead.
 4. **The candidate list.** A plan with a location gets 20 real restaurants from Google Places when it is created, and up to 160 after a second round of searches for the diets, cuisines and kinds of place people asked for. A plan without a location uses 16 made-up restaurants.
@@ -38,7 +38,7 @@ Everything is in one Postgres database.
 |---|---|
 | `users` | Display name and email (both encrypted) and password hash. |
 | `sessions` | A hash of each login cookie and when it expires (30 days). |
-| `events` | One row per plan: name, location, date, group size, creation time, the restaurant list and the result (all encrypted), the invite code (encrypted, plus a keyed hash to look it up), and who created it. |
+| `events` | One row per plan: name, location, date, creation time, the restaurant list and the result (all encrypted), the invite code (encrypted, plus a keyed hash to look it up), and who created it. |
 | `members` | Who is in which plan; whether they are done, when they joined, finished and last changed an answer, and their preferences (all encrypted). |
 | `messages` | Every private-chat message (encrypted, padded), stored with the day only. |
 | `rate_limits`, `llm_spend` | Counters for the abuse limits and the spending caps, keyed by hashes rather than user or plan ids. |

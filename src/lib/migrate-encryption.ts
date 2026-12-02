@@ -103,7 +103,7 @@ export async function migrateEncryption(): Promise<Record<string, number>> {
     const code = ev.invite_enc ? decrypt(String(ev.invite_enc), scope.plan(id, "invite")) : String(ev.invite_code);
     const meta = ev.meta_enc
       ? decrypt(String(ev.meta_enc), scope.plan(id, "meta"))
-      : JSON.stringify({ createdAt: Number(ev.created_at ?? 0), maxMembers: Number(ev.max_members ?? 12) });
+      : JSON.stringify({ createdAt: Number(ev.created_at ?? 0) });
     // The result carries when it was decided; add it for results stored before it did.
     let result = ev.result_json === null || ev.result_json === undefined ? null : opt(ev.result_json, "result");
     if (result && ev.decided_at !== null && ev.decided_at !== undefined) {

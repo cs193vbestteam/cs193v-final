@@ -168,7 +168,7 @@ describe("chat → constraints → negotiation", () => {
     const a = await makeUser("Alice");
     const b = await makeUser("Bob");
     const c = await makeUser("Cara");
-    const event = await createEvent(a.id, "Timed", null, undefined, undefined, undefined, 30);
+    const event = await createEvent(a.id, "Timed", null, undefined, undefined, 30);
     await joinEvent(event.inviteCode, b.id);
     await joinEvent(event.inviteCode, c.id);
     return { a, b, c, event };
@@ -344,7 +344,7 @@ describe("candidate pool per plan", () => {
       const picked = { placeId: "ChIJ_japantown_sf", sessionToken: "tok123" };
       // The fixture has no restaurants there, so the plan is refused; what matters is where it looked.
       await expect(
-        createEvent(a.id, "Dinner", "Japantown, San Francisco, CA, USA", "meal", undefined, undefined, 0, picked),
+        createEvent(a.id, "Dinner", "Japantown, San Francisco, CA, USA", "meal", undefined, 0, picked),
       ).rejects.toThrow(/too few restaurants/);
       expect(calls[0].url).toContain("/places/ChIJ_japantown_sf?sessionToken=tok123");
       expect(calls.some((c) => c.url.includes("searchText"))).toBe(false);
@@ -393,7 +393,7 @@ describe("the automatic run is claimed by one caller", () => {
   async function allReady() {
     const a = await makeUser("Alice");
     const b = await makeUser("Bob");
-    const event = await createEvent(a.id, "Timed", null, undefined, undefined, undefined, 30);
+    const event = await createEvent(a.id, "Timed", null, undefined, undefined, 30);
     await joinEvent(event.inviteCode, b.id);
     for (const u of [a, b]) {
       await sendMessage(event.id, u.id, "Saturday dinner, $40, 20 minutes, no restrictions");

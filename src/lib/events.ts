@@ -72,8 +72,6 @@ export type EventSummary = {
   date: string | null;
   poolSource: PoolSource;
   poolSize: number;
-  /** How many people the creator lets into the plan, themselves included. */
-  maxMembers: number;
   /** When the plan works itself out from whoever is done, in ms. Null: only when the creator says so. */
   decideAt: number | null;
 };
@@ -209,18 +207,11 @@ export const MessageSchema = z
   );
 
 /**
- * How many people a plan takes. The creator picks the number when they start the plan and can
- * change it later; MAX_PLAN_SIZE is the most anyone can pick, so one forwarded link cannot fill a
- * plan with hundreds of accounts (#119).
+ * The most people any plan takes, the creator included. Not something the creator chooses (#337):
+ * a plan among friends is as big as the list they send the link to. It is here so one forwarded
+ * link cannot fill a plan with hundreds of accounts (#119).
  */
-export const MIN_PLAN_SIZE = 2;
-export const MAX_PLAN_SIZE = 20;
-export const DEFAULT_PLAN_SIZE = 12;
-export const PlanSizeSchema = z.coerce
-  .number({ message: "Choose how many people can join" })
-  .int("Choose a whole number of people")
-  .min(MIN_PLAN_SIZE, `A plan needs room for at least ${MIN_PLAN_SIZE} people`)
-  .max(MAX_PLAN_SIZE, `A plan can have ${MAX_PLAN_SIZE} people at most`);
+export const PLAN_MEMBER_CAP = 20;
 
 const INVITE_ALPHABET = "0123456789";
 /**
@@ -247,8 +238,11 @@ export function newInviteCode(random: (n: number) => Uint8Array = (n) => crypto.
   return code;
 }
 
-/** A plan's bookkeeping, encrypted in events.meta_enc. */
-type PlanMeta = { createdAt: number; maxMembers: number; decideAt?: number | null };
+/**
+ * A plan's bookkeeping, encrypted in events.meta_enc. Plans made before #337 also hold the
+ * size their creator chose, as maxMembers; it is no longer read.
+ */
+type PlanMeta = { createdAt: number; decideAt?: number | null };
 
 /** How long after it is made a plan can work itself out, in minutes. 0: only when the creator says so. */
 export const DECIDE_AFTER_MINUTES = [0, 30, 60, 180, 1440] as const;
@@ -260,7 +254,7 @@ function readMeta(row: Record<string, unknown>): PlanMeta {
   const id = String(row.id);
   if (row.meta_enc) return decryptJson<PlanMeta>(String(row.meta_enc), scope.plan(id, "meta"));
   // Written before meta_enc existed.
-  return { createdAt: Number(row.created_at ?? 0), maxMembers: Number(row.max_members ?? DEFAULT_PLAN_SIZE) };
+  return { createdAt: Number(row.created_at ?? 0) };
 }
 
 /** The value stored in events.invite_code: a keyed hash, so the database alone can't join a plan. */
@@ -296,7 +290,6 @@ function rowToEvent(row: Record<string, unknown>): EventSummary {
     date: row.event_date ? decryptOrPlain(String(row.event_date), scope.plan(id, "date")) : null,
     poolSource: pool?.length ? ((row.pool_source as PoolSource) ?? "places") : "seed",
     poolSize: pool?.length ?? scenarioFor(scenario).seedPool.length,
-    maxMembers: meta.maxMembers,
     decideAt: meta.decideAt ?? null,
   };
 }
@@ -305,7 +298,7 @@ function rowToEvent(row: Record<string, unknown>): EventSummary {
  * Adds someone to a plan unless it is full. Someone already in it is left as they are. The
  * count and the insert are one statement, so two people taking the last place cannot both get it.
  */
-async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembers">, userId: string) {
+async function addMember(event: Pick<EventSummary, "id" | "scenario">, userId: string) {
   const eventId = event.id;
   const scenario = scenarioFor(event.scenario);
   const client = await db();
@@ -330,12 +323,12 @@ async function addMember(event: Pick<EventSummary, "id" | "scenario" | "maxMembe
         ),
         encryptStatus(newStatus(now), eventId, userId),
         eventId,
-        event.maxMembers,
+        PLAN_MEMBER_CAP,
       ],
     });
     if (!(await isMember(eventId, userId))) {
       throw new AccessError(
-        `This plan is full: it has room for ${event.maxMembers} people. Whoever created it can make room.`,
+        `This plan is full: it has room for ${PLAN_MEMBER_CAP} people. Whoever created it can make room by removing someone.`,
       );
     }
   }
@@ -359,8 +352,6 @@ export async function createEvent(
   scenarioId: ScenarioId = DEFAULT_SCENARIO,
   /** The day of the plan. The create form always sends one; code that does not care gets today. */
   date: string = todayPacific(),
-  /** How many people can join, the creator included. */
-  maxMembers: number = DEFAULT_PLAN_SIZE,
   /** Minutes until the plan works itself out from whoever is done. 0: the creator starts it. */
   decideAfterMinutes: number = 0,
   /** The suggestion picked for `location` in the form, if one was. places.ts checks its values before use. */
@@ -371,7 +362,6 @@ export async function createEvent(
   const where = LocationSchema.parse(location ?? "") || null;
   const day = planDateSchema().parse(date);
   const name = TitleSchema.parse(title);
-  const size = PlanSizeSchema.parse(maxMembers);
   const wait = DecideAfterSchema.parse(decideAfterMinutes);
   // Counted after the input checks, so a typo in the form doesn't use up one of the day's plans.
   const quota = await hit(rateKey.createPlan(userId), LIMITS.createPlanPerUser);
@@ -400,7 +390,6 @@ export async function createEvent(
     date: day,
     poolSource: pool.source,
     poolSize: restaurants?.filter((r) => r.cuisine !== null).length ?? scenario.seedPool.length,
-    maxMembers: size,
     decideAt: wait > 0 ? now + wait * 60_000 : null,
   };
   if (pool.source === "seed" && where) console.info(`Plan ${event.id}: using seed pool (${pool.reason})`);
@@ -413,10 +402,7 @@ export async function createEvent(
       encrypt(event.inviteCode, scope.plan(event.id, "invite")),
       userId,
       dayOf(now),
-      encryptJson(
-        { createdAt: now, maxMembers: size, decideAt: event.decideAt } satisfies PlanMeta,
-        scope.plan(event.id, "meta"),
-      ),
+      encryptJson({ createdAt: now, decideAt: event.decideAt } satisfies PlanMeta, scope.plan(event.id, "meta")),
       where ? encrypt(where, scope.plan(event.id, "location")) : null,
       restaurants ? encryptJson(restaurants, scope.plan(event.id, "pool")) : null,
       pool.source,
@@ -1222,26 +1208,6 @@ export async function resetInviteCode(eventId: string, creatorId: string): Promi
     args: [inviteIndex(code), encrypt(code, scope.plan(eventId, "invite")), eventId],
   });
   return code;
-}
-
-/** Changes how many people fit. It cannot go below the number already in the plan. */
-export async function setMaxMembers(eventId: string, creatorId: string, maxMembers: number): Promise<number> {
-  await requireCreator(eventId, creatorId, "change how many people can join");
-  const size = PlanSizeSchema.parse(maxMembers);
-  const client = await db();
-  const joined = await countMembers(eventId);
-  if (size < joined) {
-    throw new AccessError(
-      `${joined} people are already in this plan. Remove someone first, or choose ${joined} or more.`,
-    );
-  }
-  const { rows } = await client.execute({ sql: "SELECT * FROM events WHERE id = ?", args: [eventId] });
-  const meta: PlanMeta = { ...readMeta(rows[0]), maxMembers: size };
-  await client.execute({
-    sql: "UPDATE events SET meta_enc = ?, max_members = 0 WHERE id = ?",
-    args: [encryptJson(meta, scope.plan(eventId, "meta")), eventId],
-  });
-  return size;
 }
 
 /**

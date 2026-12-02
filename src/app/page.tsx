@@ -3,7 +3,7 @@ import Link from "next/link";
 import { CreateEventForm } from "@/components/CreateEventForm";
 import { Landing } from "@/components/Landing";
 import { Opening } from "@/components/Opening";
-import { DEFAULT_PLAN_SIZE, MAX_PLAN_SIZE, MIN_PLAN_SIZE, listMyEvents } from "@/lib/events";
+import { listMyEvents } from "@/lib/events";
 import { OPENING_COOKIE } from "@/lib/opening";
 import { formatPlanDate, latestPlanDate, todayPacific } from "@/lib/plan-date";
 import { currentUser } from "@/lib/session";
@@ -51,8 +51,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ o
           <CreateEventForm
             minDate={todayPacific()}
             maxDate={latestPlanDate()}
-            sizes={Array.from({ length: MAX_PLAN_SIZE - MIN_PLAN_SIZE + 1 }, (_, i) => MIN_PLAN_SIZE + i)}
-            defaultSize={DEFAULT_PLAN_SIZE}
             realPlaces={realPlaces}
             suggest={!!process.env.GOOGLE_PLACES_API_KEY?.trim()}
           />

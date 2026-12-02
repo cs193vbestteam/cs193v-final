@@ -68,7 +68,7 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS pool_meta TEXT;
 ALTER TABLE events ADD COLUMN IF NOT EXISTS max_members INTEGER NOT NULL DEFAULT 12;
 -- invite_code holds a keyed hash of the code (crypto.ts blindIndex), so a copy of the database
 -- cannot be used to join a plan; invite_enc is the code itself, encrypted, to show to members.
--- meta_enc is the plan's bookkeeping, encrypted: when it was created and how many people fit.
+-- meta_enc is the plan's bookkeeping, encrypted: when it was created and when it settles itself.
 -- For rows written since, created_at is only the day, decided_at is NULL and max_members is 0:
 -- the result (encrypted) carries when it was decided.
 ALTER TABLE events ADD COLUMN IF NOT EXISTS invite_enc TEXT;

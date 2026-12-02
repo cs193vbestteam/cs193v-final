@@ -22,4 +22,4 @@ Accounts and logins (Neon):
 Plan limits:
 1. each person can only create 10 plans a day
 2. each plan can be decided at most 6 times a day, and only after someone changes an answer. This doesn't cost model calls, but it limits re-runs
-3. each plan has a member cap set by the creator 12cap.
+3. each plan takes at most 20 people. The creator does not choose this number.

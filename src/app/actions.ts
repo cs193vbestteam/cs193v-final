@@ -10,9 +10,7 @@ import type { AnswerStep } from "@/lib/member-state";
 import type { ChatTurn } from "@/lib/extract";
 import {
   AccessError,
-  DEFAULT_PLAN_SIZE,
   DecideAfterSchema,
-  PlanSizeSchema,
   createEvent,
   deleteAccount,
   deletePlan,
@@ -24,7 +22,6 @@ import {
   resetInviteCode,
   runNegotiation,
   sendMessage,
-  setMaxMembers,
   setReady,
   planPulse,
   pickOption,
@@ -173,7 +170,6 @@ export async function createEventAction(_: FormState, form: FormData): Promise<F
         String(form.get("location") ?? ""),
         scenario,
         date,
-        PlanSizeSchema.parse(form.get("maxMembers") ?? DEFAULT_PLAN_SIZE),
         DecideAfterSchema.parse(form.get("decideAfter") ?? 0),
         pickedPlace(form),
       )
@@ -337,22 +333,6 @@ export async function resetInviteAction(eventId: string, inviteCode: string): Pr
   }
   revalidatePath("/");
   redirect(`/e/${code}`);
-}
-
-/** Creator only (checked in setMaxMembers). Changes how many people fit in the plan. */
-export async function setMaxMembersAction(
-  eventId: string,
-  inviteCode: string,
-  maxMembers: number,
-): Promise<{ error?: string }> {
-  const user = await requireUser(`/e/${inviteCode}`);
-  try {
-    await setMaxMembers(eventId, user.id, maxMembers);
-  } catch (err) {
-    return { error: friendly(err) };
-  }
-  revalidatePath(`/e/${inviteCode}`);
-  return {};
 }
 
 /** Removes the caller's own constraints and chat from a plan. */
