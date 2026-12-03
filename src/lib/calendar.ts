@@ -7,6 +7,9 @@ import { PLAN_TIME_ZONE } from "./plan-date";
  * chosen place and its address, the date and start time, and the link back to the plan. Never
  * a name, a preference or a count of people.
  *
+ * The link back is the plan's invite link, so it is only in a member's file. The file a ticket's
+ * holder gets has none: a ticket is passed around, and its holder must not be handed the way in.
+ *
  * - Times are written in UTC, worked out from the plan's own time zone (plan-date.ts), so every
  *   calendar shows the right hour without having to be sent a time zone definition.
  * - A plan has a start time and no end. The event lasts `MEAL_MINUTES`.
@@ -28,8 +31,8 @@ export type PlanCalendarEvent = {
   place: string;
   address?: string;
   mapsUrl?: string;
-  /** The plan's page. */
-  url: string;
+  /** The plan's page, which is its invite link: for a member's file only. */
+  url?: string;
   /** When this result was decided, in ms. A later result replaces an earlier one. */
   decidedAt: number;
 };
@@ -110,7 +113,7 @@ export function planCalendar(event: PlanCalendarEvent): string | null {
   const where = event.address ? `${event.place}, ${event.address}` : event.place;
   const about = [
     `${event.title}: the plan your group settled on.`,
-    event.url,
+    ...(event.url ? [event.url] : []),
     ...(event.mapsUrl ? [event.mapsUrl] : []),
   ];
   const lines = [
@@ -129,7 +132,7 @@ export function planCalendar(event: PlanCalendarEvent): string | null {
     `SUMMARY:${text(`${event.title} at ${event.place}`)}`,
     `LOCATION:${text(where)}`,
     `DESCRIPTION:${text(about.join("\n"))}`,
-    `URL:${event.url}`,
+    ...(event.url ? [`URL:${event.url}`] : []),
     "END:VEVENT",
     "END:VCALENDAR",
   ];
@@ -150,7 +153,7 @@ export function googleCalendarUrl(event: PlanCalendarEvent): string | null {
   const where = event.address ? `${event.place}, ${event.address}` : event.place;
   const about = [
     `${event.title}: the plan your group settled on.`,
-    event.url,
+    ...(event.url ? [event.url] : []),
     ...(event.mapsUrl ? [event.mapsUrl] : []),
   ];
   const params = new URLSearchParams({

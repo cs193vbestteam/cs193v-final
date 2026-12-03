@@ -65,7 +65,7 @@ sidestepped, and a member can learn the other person's answers by running the ne
 | F7  | Legacy decryption paths should be removed once the migration has run      | Low      | `jacksonfang0205` | #123  |
 | F8  | No data retention: expired sessions and old plans are kept forever        | Low      | `jacksonfang0205` | #124  |
 | F9  | The database falls back to local PGlite and does not require TLS in production | Low      | `jacksonfang0205` | #125  |
-| F10 | A shared ticket carries the plan's invite code                             | Medium   | not assigned     | none yet |
+| F10 | A shared ticket carries the plan's invite code                             | Medium   | `yuxuanx-rain`   | #342 |
 | F11 | No app-wide cap on Google Places searches, lookups and suggestions         | Low      | not assigned     | none yet |
 | F12 | One person can use up the whole app's photo and trip-time allowance        | Low      | not assigned     | none yet |
 | F13 | In a small group, the like counts say who liked what                       | Low      | not assigned     | none yet |
@@ -87,7 +87,8 @@ not a formal CVSS score.
 | F7  | Open, and there is one more old format to read than before (see the note under F7) | #123 open |
 | F8  | Partly fixed: expired sessions are now cleared. Old plans, their chats, and guests who never come back are still kept forever | #124 open |
 | F9  | Fixed: a deployment refuses to start without a Postgres URL, checked at start-up, and Postgres is always reached over TLS with a verified certificate | #125 closed |
-| F10–F14 | New in the second review. Open; no issues filed yet | |
+| F10 | Fixed: the ticket's code goes by the plan's id, and the file it leads to has no link back to the plan | #342 |
+| F11–F14 | New in the second review. Open; no issues filed yet | |
 
 Since the first review the optimizer decides plans and the negotiation's model calls are gone (#130), so the
 only model calls left are the private chat's.
@@ -364,6 +365,13 @@ notice first.
 **Fix:** serve the calendar file from an address that does not contain the invite code, for example
 `/t/<plan id or a random ticket id>?k=<key>`, with the same key check. Optionally close joining once a plan is
 settled, as F3 already suggested.
+
+**Fixed (3 December, #342):** the ticket's code is now `/t/<plan id>/calendar.ics?k=<key>`, with the same
+key check; the id opens nothing by itself, since every action that takes one checks membership. The calendar
+file a ticket's holder gets no longer contains the plan's address either, which was a second copy of the
+invite code; a member's own file still has it. Tickets shared before the change still work: the old address
+sends a good key on to the new one. They still show the invite code they were made with, so a creator who
+shared one widely can replace the link. Joining a settled plan is still allowed.
 
 ### F11. No app-wide cap on Google Places searches, lookups and suggestions (Low)
 

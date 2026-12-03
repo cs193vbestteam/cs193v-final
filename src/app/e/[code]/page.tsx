@@ -225,8 +225,10 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           place: chosen.name,
           ...(chosenAddress ? { address: chosenAddress } : {}),
           // With a date the plan can go in a calendar, and the ticket's code is its calendar file:
-          // the key lets whoever holds the ticket fetch it without signing in (calendar.ics/route.ts).
-          url: event.date ? `${planUrl}/calendar.ics?k=${ticketKey(event.id, issuedAt(result))}` : planUrl,
+          // the key lets whoever holds the ticket fetch it without signing in (t/[id]/calendar.ics).
+          // A ticket is passed around, so its code never holds the invite code: the calendar
+          // address goes by the plan's id, and a plan with no date gets the front page.
+          url: event.date ? `${origin}/t/${event.id}/calendar.ics?k=${ticketKey(event.id, issuedAt(result))}` : origin,
           calendar: !!event.date,
           date: event.date ? formatPlanDate(event.date) : "",
           time: clockLabel(result.proposal.slot),
