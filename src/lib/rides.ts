@@ -179,11 +179,7 @@ const collectedInTime = (km: number) => driveMinutes(km) <= COLLECT_MAX_MIN + TI
  * Whether a car can collect these riders in time, in some order, before the place is known.
  * `at` is where each person starts; anyone it cannot place is not measured.
  */
-function canCollect(
-  driver: RidePerson,
-  riders: readonly RidePerson[],
-  at: (p: RidePerson) => LatLng | null,
-): boolean {
+function canCollect(driver: RidePerson, riders: readonly RidePerson[], at: (p: RidePerson) => LatLng | null): boolean {
   const from = at(driver);
   if (!from) return true;
   const placed: Placed[] = riders.flatMap((person) => {
@@ -474,10 +470,17 @@ export function effectiveModes(people: readonly RidePerson[], rides: Rides = pla
 /**
  * Whether every person is in a car of some kind: then the group can go further than a walk
  * allows. `center` is the plan's location, where someone who gave no start is taken to be.
+ *
+ * Someone who said neither where they start nor how they travel, and has no seat, is taken to
+ * be seeing to their own way there and able to go anywhere: they do not hold the group to
+ * walking distance. At least one person must really be in a car, so a group that said nothing
+ * at all is not sent further out.
  */
 export function everyoneRides(people: readonly RidePerson[], center?: LatLng | null): boolean {
   const modes = effectiveModes(people, planRides(people, { center }));
-  return people.length > 0 && modes.every((m) => m === "drive" || m === "rideshare");
+  const inCar = (m: TravelMode | null) => m === "drive" || m === "rideshare";
+  const ownWay = (p: RidePerson, m: TravelMode | null) => m === null && !p.start;
+  return modes.some(inCar) && people.every((p, i) => inCar(modes[i]) || ownWay(p, modes[i]));
 }
 
 /** The same rides with each id replaced, for naming people. Anyone `label` does not know is dropped. */
