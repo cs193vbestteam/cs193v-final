@@ -2280,6 +2280,23 @@ form:focus-within .plan-ticket {
   text-wrap: pretty;
   animation: bubble-in 0.6s var(--ease-out-expo) 0.55s both;
 }
+/* The two one-tap answers to it. */
+.recall-answers {
+  margin-top: 0.875rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  animation: bubble-in 0.6s var(--ease-out-expo) 0.7s both;
+}
+.recall-answers .quick-chip {
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
+  animation: none;
+}
+.recall-answers .quick-chip:disabled {
+  opacity: 0.5;
+}
 
 /* The conversation fades out at an edge that has more behind it, like a page under another. */
 .chat-log {
@@ -3155,6 +3172,7 @@ form:focus-within .plan-ticket {
   .chat-hello,
   .chat-ask,
   .chat-recall,
+  .recall-answers,
   .word-in,
   .chat-latest,
   .quick-chip,

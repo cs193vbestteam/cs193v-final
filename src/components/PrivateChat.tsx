@@ -6,7 +6,7 @@ import { MAX_MESSAGE_CHARS, MESSAGE_HINT_FROM } from "@/lib/chat-limits";
 import type { MissingField } from "@/lib/constraints";
 import type { ChatTurn } from "@/lib/extract";
 import type { AnswerStep } from "@/lib/member-state";
-import { recallOffer } from "@/lib/recall-offer";
+import { RECALL_YES, recallOffer } from "@/lib/recall-offer";
 import { AnswerDial } from "./AnswerDial";
 import { useLiquidGlass } from "./LiquidGlass";
 
@@ -72,6 +72,8 @@ export function PrivateChat({
   const [localReply, setLocalReply] = useState<ChatSnapshot | null>(null);
   const [submission, setSubmission] = useState<ChatSnapshot | null>(null);
   const [text, setText] = useState("");
+  // They pressed "Something changed" under what is remembered: the message box asks what.
+  const [changing, setChanging] = useState(false);
   /** A question the person chose to answer out of turn. Cleared when they send. */
   const [picked, setPicked] = useState<AnswerStep["topic"] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,9 +186,14 @@ export function PrivateChat({
 
   function send(e: React.FormEvent) {
     e.preventDefault();
-    const msg = text.trim();
+    deliver(text, true);
+  }
+
+  /** Sends a message: what is in the box, or a one-tap answer, which leaves a draft in the box alone. */
+  function deliver(said: string, fromBox: boolean) {
+    const msg = said.trim();
     if (!msg || pending) return;
-    setText("");
+    if (fromBox) setText("");
     setPicked(null);
     setError(null);
     setSubmission({ eventId, messages: [...messages, { role: "user", content: msg }], summary, missing, progress });
@@ -262,6 +269,31 @@ export function PrivateChat({
               <p className="chat-hello">{name ? `Hello, ${name}` : "Hello"}</p>
               <p className="chat-ask">I can help with your plan today.</p>
               {remembered && <p className="chat-recall">{remembered}</p>}
+              {remembered && (
+                // The two answers the question asks for, without typing. A yes is sent as it is;
+                // a change has to be said in words, so that one only moves to the message box.
+                <div className="recall-answers" role="group" aria-label="Is what I remember still right?">
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    disabled={pending}
+                    onClick={() => deliver(RECALL_YES, false)}
+                  >
+                    Yes, still right
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    disabled={pending}
+                    onClick={() => {
+                      setChanging(true);
+                      input.current?.focus();
+                    }}
+                  >
+                    Something changed
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             messages.map((m, i) =>
@@ -396,7 +428,11 @@ export function PrivateChat({
               className="prompt-input"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder='Try: "dinner after 7, around $30, vegetarian"'
+              placeholder={
+                changing && remembered
+                  ? 'What changed? For example "I eat fish now"'
+                  : 'Try: "dinner after 7, around $30, vegetarian"'
+              }
               maxLength={MAX_MESSAGE_CHARS}
               aria-label="Message your assistant"
               aria-describedby={text.length >= MESSAGE_HINT_FROM ? "message-room" : undefined}

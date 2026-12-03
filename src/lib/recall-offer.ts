@@ -15,3 +15,9 @@ export function recallOffer(opening: string | undefined): string | null {
   const at = opening?.indexOf(RECALL_PREFIX) ?? -1;
   return at < 0 ? null : opening!.slice(at).trim();
 }
+
+/**
+ * What the greeting screen's "Yes, still right" sends. One word the server reads as a yes with
+ * no model needed (recall.ts `recalled`), so the tap records exactly what was offered.
+ */
+export const RECALL_YES = "Yes";
