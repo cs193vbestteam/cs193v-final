@@ -240,8 +240,8 @@ export async function setReadyAction(
   } catch (err) {
     return { error: friendly(err) };
   }
-  // A plan whose time is already up is worked out as soon as a second person is done. If that
-  // fails, being done still stands.
+  // A plan whose time is already up is worked out as soon as a second person is done, and a full
+  // plan as soon as its last person is. If that fails, being done still stands.
   let notice: string | undefined;
   if (ready) {
     try {
@@ -409,7 +409,8 @@ export async function planPulseAction(eventId: string): Promise<string | null> {
   const user = await currentUser();
   if (!user || typeof eventId !== "string") return null;
   // Open pages ask this every few seconds, so this is also where a plan whose time is up gets
-  // worked out: nothing else is running to notice the time.
+  // worked out: nothing else is running to notice the time. The same goes for a plan that became
+  // full and done without anyone pressing "I'm done" last, when its creator lowered its size.
   try {
     await negotiateWhenDue(eventId, user.id);
   } catch (err) {

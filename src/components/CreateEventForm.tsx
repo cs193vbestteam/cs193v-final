@@ -87,7 +87,9 @@ export function CreateEventForm({
               Maximum group size
             </label>
             {/* A tester read the size as the number of people a plan needs, and doubted two could finish one (#155). */}
-            <InfoTip label="About group size">A limit, not a target. Two people are enough for a plan.</InfoTip>
+            <InfoTip label="About group size">
+              A limit, not a target. Two people are enough for a plan. A full group settles as soon as everyone is done.
+            </InfoTip>
           </div>
           <div className="flex items-center gap-3">
             <button
