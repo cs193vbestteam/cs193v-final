@@ -4,7 +4,35 @@ Where Settle stands, how it got here, what is in the way, and what comes next. `
 
 Settle is a web app, live at https://cs193v-final.vercel.app, in which a group picks a restaurant and a time for a meal without anyone stating their budget and personal preferences to the others.
 
-## Overview
+
+## Since November 17 (November 18 to December 3)
+
+
+### Frontend Progress
+
+- We added guest access so users can join a plan with just a six-digit code and a name. Guests can save their accounts later or delete their data (PRs #182, #235, #312).
+- We improved the chat with quick replies, progress tracking, and a summary that users can review and edit. We also fixed several issues where the assistant misunderstood user answers (PRs #179, #193, #257, #269).
+- We gave the creator more control over when the plan is generated. The creator can start it manually or set a timer. Plans also settle automatically when the group is full and everyone finishes (PRs #255, #363).
+- We redesigned the plan page with restaurant photos, addresses, clearer buttons, and fewer unnecessary controls (PRs #198, #236, #288, #361).
+- We added a shareable ticket that users can copy or download, with a QR code for adding the plan to their calendar (PRs #280, #314).
+- We improved the user experience based on user testing by making instructions clearer, removing unnecessary text, and making invite codes easier to copy (PRs #201, #248).
+- We redesigned the home page with a new headline, smoother scrolling, and a more interactive "How it works" section (PRs #212, #230, #234, #291, #320).
+- How to book (#298): Each place shows "Reserve", the restaurant's website and its phone number, if available. A place that Google says takes no reservations shows "Walk-in only".
+- Plan page buttons and driver's route (#306, #308): #306 merged the buttons into four and added a driver's route (pickups in order, opened in Apple Maps or Google Maps). #308 makes the result page more organized. the map button reads "Your driving route" for a driver and "Open in Maps" for everyone else.
+
+### Back-end
+- Google API cost control. The Google key is now restricted to the two APIs the app only uses, Places API (New) and Routes API. Thus, a leaked key cannot be used for anything else. Quotas are capped by the Google Cloud free trial at the time being
+
+### AI Chat Assistant Progress
+- Carpool Rides (#296): one test user mentioned that with a car the group could go further, he personally could take up to 3 people, and a readily computed route directly imported into his map app would save so much of coordination in group. So now, the assistant asks how each person is getting there and where they are leaving from. The plan shows who rides with whom, and gives the driver a route with pickups in order.
+- Memory between plans for registered users (#301 + minor fixes in #309): Diet, allergies, usual starting point and travel mode are saved when user hits "I'm done". The next plan opens by asking "Is that still right?", and records them only on a yes. In the account page, user can manually remove each item or all of them.
+
+### Optimizer Progress
+- Budget floor and target price (#367): Two people who said "$50–150" and "around $100" were sent to a $30 place. A budget can now have a floor, and a place that is too cheap loses points. "At least $50" is no longer treated as a ceiling. Both the assistant and the rule-based fallback record a range as a floor plus a ceiling.
+- Handle places like juiceries and dessert shops that are not a real place to dine (#294): Juice, dessert, bakery and coffee places now rank below every real restaurant, unless someone explicitly asked for that kind of place. 
+
+
+## Since Checkpoint 1 (November 14 to 17)
 
 | | At Checkpoint 1 (November 10) | Now (November 17) |
 |---|---|---|
@@ -12,9 +40,6 @@ Settle is a web app, live at https://cs193v-final.vercel.app, in which a group p
 | Where a Language model is used | The private chat and the negotiation | The private chat only |
 | Restaurants | 16 made-up places | Real places from Google Places, searched again for based on the group asked for |
 | Tried by people outside the team | No | One user test, two people |
-
-
-## Since Checkpoint 1 (November 14 to 17)
 
 ### 1. Frontend Progress
 
@@ -137,17 +162,7 @@ Last, we redesigned the home page (PR #174). The headline is much bigger now, an
 - Ask users what they actually mean by "must".
 - Maybe change ranking to: fewest excluded → fewest violated musts → highest group satisfaction.
 
-## Since November 17 (November 18 to December 3)
 
-### Frontend Progress
-
-- We added guest access so users can join a plan with just a six-digit code and a name. Guests can save their accounts later or delete their data (PRs #182, #235, #312).
-- We improved the chat with quick replies, progress tracking, and a summary that users can review and edit. We also fixed several issues where the assistant misunderstood user answers (PRs #179, #193, #257, #269).
-- We gave the creator more control over when the plan is generated. The creator can start it manually or set a timer. Plans also settle automatically when the group is full and everyone finishes (PRs #255, #363).
-- We redesigned the plan page with restaurant photos, addresses, clearer buttons, and fewer unnecessary controls (PRs #198, #236, #288, #361).
-- We added a shareable ticket that users can copy or download, with a QR code for adding the plan to their calendar (PRs #280, #314).
-- We improved the user experience based on user testing by making instructions clearer, removing unnecessary text, and making invite codes easier to copy (PRs #201, #248).
-- We redesigned the home page with a new headline, smoother scrolling, and a more interactive "How it works" section (PRs #212, #230, #234, #291, #320).
 
 ## Team contributions and next steps
 
