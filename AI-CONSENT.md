@@ -18,6 +18,8 @@ Each request includes up to 20 recent messages, the person's recorded preference
 
 Preferences can include budget, availability, diet, allergies, food and place preferences, named restaurants, travel mode, and ride answers. We do not add the user's account name, email, account ID, invite code, or other members' private records. Personal details typed into chat still go with the message. Stored starting coordinates are not added to the model prompt.
 
+When you use the microphone, your browser handles speech recognition through its provider (Google in Chrome, Apple in Safari). Settle never receives the audio. The transcript appears in the message box for you to review or edit. Settle handles it like any other chat message once you press Send.
+
 ## What goes to Google
 
 These are separate service calls, not additional AI calls:
