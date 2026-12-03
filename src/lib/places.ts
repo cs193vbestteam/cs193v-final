@@ -59,7 +59,7 @@ export type PlaceResult = {
   websiteUri?: string;
   nationalPhoneNumber?: string;
   /** Google's photos of the place, best first, each with who took it. */
-  photos?: { name?: string; authorAttributions?: { displayName?: string }[] }[];
+  photos?: { name?: string; googleMapsUri?: string; authorAttributions?: { displayName?: string }[] }[];
   regularOpeningHours?: {
     periods?: {
       open: { day: number; hour: number; minute?: number };
@@ -112,7 +112,13 @@ export const MAX_PHOTOS = 3;
 /** A photo's resource name as Google gives it; anything else is not passed on. */
 export const PHOTO_NAME = /^places\/[A-Za-z0-9_-]{10,300}\/photos\/[A-Za-z0-9_-]{10,1000}$/;
 
-/** The first few photos of a place, with who took each one, a short plain name or nothing. */
+/** Where a photo's own page on Google Maps may be: Google's addresses only, since it becomes a link. */
+const PHOTO_SOURCE = /^https:\/\/(www\.google\.com\/maps|maps\.google\.com|maps\.app\.goo\.gl)\/[^\s"<>]{1,1500}$/;
+
+/**
+ * The first few photos of a place, with who took each one (a short plain name or nothing) and the
+ * photo's own page on Google Maps, which Google asks to be reachable from wherever it is shown.
+ */
 export function photosOf(p: PlaceResult): PlacePhoto[] {
   const out: PlacePhoto[] = [];
   for (const photo of p.photos ?? []) {
@@ -120,7 +126,8 @@ export function photosOf(p: PlaceResult): PlacePhoto[] {
     // Typed by whoever posted it, so it is cleaned like a place's name.
     const raw = photo.authorAttributions?.[0]?.displayName;
     const by = raw?.trim() ? cleanPlaceName(raw) : null;
-    out.push({ name: photo.name, ...(by ? { by } : {}) });
+    const source = photo.googleMapsUri && PHOTO_SOURCE.test(photo.googleMapsUri) ? photo.googleMapsUri : null;
+    out.push({ name: photo.name, ...(by ? { by } : {}), ...(source ? { source } : {}) });
     if (out.length === MAX_PHOTOS) break;
   }
   return out;

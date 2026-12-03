@@ -682,6 +682,31 @@ form:focus-within .plan-ticket {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+/* A photo of the place, above the buttons: a short strip on a narrow screen, where it takes its
+   own row, and the top of the buttons' column on a wide one, which is otherwise empty. Never beside
+   the name: on a small screen there is not room for both. */
+.plan-hero-photo {
+  width: min(100%, 22rem);
+}
+.plan-hero-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  border-radius: 0.6rem;
+  object-fit: cover;
+  background: var(--color-line);
+}
+.plan-hero-photo figcaption {
+  margin-top: 0.3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  color: var(--color-ink-3);
+}
+.plan-hero-photo .link {
+  color: inherit;
+}
 .plan-hero-none {
   margin-top: 0.9rem;
   max-width: 40rem;
@@ -776,6 +801,22 @@ form:focus-within .plan-ticket {
   }
   .plan-hero-how {
     grid-column: 1 / -1;
+  } /* The photo takes the top of the buttons' column, which the buttons leave empty. */
+  .plan-hero-body:has(> .plan-hero-photo) .plan-hero-main {
+    grid-row: 1 / span 2;
+  }
+  .plan-hero-photo {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    margin-top: 2.25rem;
+  }
+  .plan-hero-photo img {
+    aspect-ratio: 16 / 9;
+  }
+  .plan-hero-body:has(> .plan-hero-photo) .plan-hero-actions {
+    grid-column: 2;
+    grid-row: 2;
   }
 }
 /* A person's animal, in a circle. In a plan it is ringed in green once they are done; the word
