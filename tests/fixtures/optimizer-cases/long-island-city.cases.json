@@ -78,17 +78,12 @@
         "cannotCome": 0,
         "alternatives": [
           {
-            "restaurantId": "long-island-city-041",
+            "restaurantId": "long-island-city-054",
             "startTime": "19:00",
             "cannotCome": 0
           },
           {
-            "restaurantId": "long-island-city-046",
-            "startTime": "19:00",
-            "cannotCome": 0
-          },
-          {
-            "restaurantId": "long-island-city-052",
+            "restaurantId": "long-island-city-055",
             "startTime": "19:00",
             "cannotCome": 0
           },
@@ -98,7 +93,12 @@
             "cannotCome": 0
           },
           {
-            "restaurantId": "long-island-city-054",
+            "restaurantId": "long-island-city-042",
+            "startTime": "19:00",
+            "cannotCome": 0
+          },
+          {
+            "restaurantId": "long-island-city-049",
             "startTime": "19:00",
             "cannotCome": 0
           }

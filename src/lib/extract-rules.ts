@@ -228,13 +228,14 @@ const MONEY_CONTEXT = /\$|\b(budget|spend|spending|per person|a head|each|dollar
 const RANGE = /\$?\s*(\d{1,4})\s*(?:-|–|—|to|and|~)\s*\$?\s*(\d{1,4})(?!\d|\s*(?:min|hour))/i;
 
 /**
- * A range "50-100": the low end is what they'd like to spend, the high end the most they'll go to.
- * That is exactly budgetMax + budgetFlex (the stretch that is still OK).
+ * A range "50-100": the low end is the least they'd like to spend, the high end the most they'll
+ * go to. Anywhere between is as good as anywhere else: the low end is a floor, not what they
+ * were hoping to pay, so a $30 place is not what someone who said "50-100" asked for.
  */
-function budgetRange(a: number, b: number): { budgetMax: number; budgetFlex: number } {
+function budgetRange(a: number, b: number): { budgetMin: number; budgetMax: number; budgetFlex: number } {
   const lo = Math.min(a, b);
   const hi = Math.max(a, b);
-  return { budgetMax: lo, budgetFlex: hi - lo };
+  return { budgetMin: lo, budgetMax: hi, budgetFlex: 0 };
 }
 
 /** "At least $50", "$50 or more": a floor, not a ceiling. Only read next to money words, so "at least 20 minutes" is not one. */

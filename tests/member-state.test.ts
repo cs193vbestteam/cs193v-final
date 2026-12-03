@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyConstraints, mergeConstraints } from "@/lib/constraints";
+import { extractBudget } from "@/lib/extract-rules";
 import { NO_SPICY_NOTE, SEAFOOD_TYPE, applyLegacyUpdate, toLegacyConstraints, toRulesView } from "@/lib/legacy-adapter";
 import { LEGACY_CUISINE_TYPE } from "@/lib/cuisine-table";
 import {
@@ -346,11 +347,19 @@ describe("the adapter from the rule-based reader's updates (the safety net)", ()
     expect(s.chat.answered.sort()).toEqual(["budget", "travel"]);
   });
 
-  it("keeps a minimum spend as a note, since the new format has no floor", () => {
+  it("keeps a minimum spend as the budget's floor", () => {
     const s = applyLegacyUpdate(emptyMemberState(), { budgetMin: 50 });
-    expect(s.prefs.budget).toBeUndefined();
-    expect(s.prefs.notes).toEqual([{ type: "other", text: "Would rather spend at least $50 a person" }]);
+    expect(s.prefs.budget).toEqual({ min: 50, strength: "strong" });
+    expect(s.prefs.notes).toBeUndefined();
     expect(s.chat.answered).toContain("budget");
+    expect(toLegacyConstraints(s)).toMatchObject({ budgetMin: 50, budgetMax: null });
+
+    const both = applyLegacyUpdate(emptyMemberState(), { budgetMin: 50, budgetMax: 90 });
+    expect(both.prefs.budget).toEqual({ min: 50, max: 90, strength: "must" });
+
+    // A range read by the rule-based reader ("50 to 150") ends up as both ends, with no ideal.
+    const range = applyLegacyUpdate(emptyMemberState(), extractBudget("my budget is 50 to 150 per person"));
+    expect(range.prefs.budget).toEqual({ min: 50, max: 150, strength: "must" });
   });
 
   it("leaves alone what the assistant recorded that the old reader cannot speak for", () => {

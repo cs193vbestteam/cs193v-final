@@ -147,16 +147,24 @@ const TimeSchema = z
 
 const BudgetSchema = z
   .strictObject({
+    /** The least they would like to spend: "at least $50", or the low end of "$50 to $150". */
+    min: z.number().positive().max(LIMITS.maxBudget).optional(),
     ideal: z.number().positive().max(LIMITS.maxBudget).optional(),
     max: z.number().positive().max(LIMITS.maxBudget).optional(),
     strength: StrengthSchema,
   })
   .superRefine((b, ctx) => {
-    if (b.ideal === undefined && b.max === undefined) {
-      ctx.addIssue({ code: "custom", message: "budget needs an ideal or a max; leave budget out for no constraint" });
+    if (b.min === undefined && b.ideal === undefined && b.max === undefined) {
+      ctx.addIssue({
+        code: "custom",
+        message: "budget needs a min, an ideal or a max; leave budget out for no constraint",
+      });
     }
     if (b.ideal !== undefined && b.max !== undefined && b.ideal > b.max) {
       ctx.addIssue({ code: "custom", message: "budget ideal must not be above max" });
+    }
+    if (b.min !== undefined && b.min > (b.ideal ?? b.max ?? b.min)) {
+      ctx.addIssue({ code: "custom", message: "budget min must not be above ideal or max" });
     }
     if (b.strength === "must" && b.max === undefined) {
       ctx.addIssue({ code: "custom", message: "a must budget needs a max" });

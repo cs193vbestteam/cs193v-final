@@ -734,16 +734,17 @@
             "asks": "time",
             "update": {
               "budget": {
-                "ideal": 50
+                "min": 50
               }
             }
           }
         }
       ],
       "expected": {
-        "prefs.budget.ideal": 50
+        "prefs.budget.min": 50
       },
       "absent": [
+        "prefs.budget.ideal",
         "prefs.budget.max"
       ]
     },
