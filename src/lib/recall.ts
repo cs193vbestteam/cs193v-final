@@ -2,6 +2,7 @@ import { describeTypes, excludedFor, findCuisine } from "./cuisine-table";
 import { MEMORY_ITEMS, emptyMemory, type MemoryItem, type Remembered } from "./memory";
 import { MODE_WORDS, type MemberState } from "./member-state";
 import { DIETARY_NEEDS, PersonPreferencesSchema, type DietaryNeed, type PersonPreferences } from "./optimizer-input";
+import { RECALL_PREFIX } from "./recall-offer";
 
 /**
  * Remembering a person between plans (memory.ts): what is taken from a finished chat, how it is
@@ -131,7 +132,7 @@ export function recallQuestion(memory: Remembered): string {
   else if (memory.travelMode) parts.push(MODE_WORDS[memory.travelMode]);
   if (memory.quickPlaces)
     parts.push(memory.quickPlaces === "ok" ? "quick counter places are fine" : "a sit-down place");
-  return `From last time I have: ${parts.join("; ")}. Is that still right? Say yes, or tell me what changed.`;
+  return `${RECALL_PREFIX}${parts.join("; ")}. Is that still right? Say yes, or tell me what changed.`;
 }
 
 // ---------------------------------------------------------------------------------------
