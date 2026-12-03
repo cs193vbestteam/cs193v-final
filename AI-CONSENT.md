@@ -1,33 +1,53 @@
 # AI Consent
 
-Settle uses Anthropic's Claude API to read private meal-planning chats. We use the standard API without a zero-data-retention agreement. Code chooses the final restaurant and time. 
+Settle uses Anthropic's Claude API for the private chat. Code chooses the restaurant and time. Updated December 2 against main `d92134a`, using the facts review at `4ad7bb1`.
 
-## Anthropic's policies
+## What we learned from Anthropic's policies
 
-We reviewed the following official pages on November 17:
+The policy review below is from November 17. We have not rechecked the provider pages for this December update.
 
-- API inputs and outputs are not used for training by default. Explicit feedback or opting in can allow training use. Settle has no feedback-sharing feature. [Training policy](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)
-- The commercial policy says API inputs and outputs are deleted within 30 days, with exceptions including policy enforcement and legal requirements. Flagged content can be kept for up to two years; safety classification scores for up to seven years. [Retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
-- The API documentation uses different wording: conversation content is not retained by default, except for certain models. For our standard API setup, we do not promise immediate deletion or zero retention. [API data handling](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)
+- Commercial API inputs and outputs are not used for training by default. Explicit feedback or opting in can allow training use. Settle has no feedback-sharing feature. [Training policy](https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training)
+- The commercial retention policy said inputs and outputs are deleted within 30 days, with exceptions including policy enforcement and legal requirements. Flagged content could be kept for up to two years and safety classification scores for up to seven years. [Retention policy](https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data)
+- The API documentation used different wording: conversation content was not retained by default, except for certain models. We therefore did not promise immediate deletion. [API data handling](https://platform.claude.com/docs/en/manage-claude/api-and-data-retention)
 
-## What we send
+The app uses the standard Messages API. The review does not verify the provider account's retention agreement or settings.
 
-Claude receives up to 20 recent messages, the person's recorded meal preferences, and our assistant instructions. This can include budget, availability, diet, allergy notes, named restaurants, how they are getting there, and what they said about rides.
+## What goes to Claude
 
-We do not add account names, emails, account IDs, invite codes, or other members' records. Personal details typed into the chat can still be sent. Stored starting-point coordinates are not added to the prompt.
+Each request includes up to 20 recent messages, the person's recorded preferences, our instructions, and the plan's date and location. It also includes their starting-point label and status lines about rides and quick counter places. While a memory offer is open, it includes what was remembered from their earlier plans. That offer is also in the stored opening message.
 
-Code can separately send starting-location text to Google Places for geocoding. This is not another AI call.
+Preferences can include budget, availability, diet, allergies, food and place preferences, named restaurants, travel mode, and ride answers. We do not add the user's account name, email, account ID, invite code, or other members' private records. Personal details typed into chat still go with the message. Stored starting coordinates are not added to the model prompt.
 
-## How we tell users
+## What goes to Google
 
-Before the user types, the assistant's opening message explains that their group sees the result rather than the chat. It also says: “This chat is processed by Anthropic's Claude.” The chat header says “hidden from your group.”
+These are separate service calls, not additional AI calls:
 
-We put this explanation where users enter information instead of behind a checkbox. It identifies the provider and explains the group-facing boundary. It does not mean the server or Anthropic cannot process their messages.
+- Plan-location text as it is typed, for autocomplete, and the chosen area for restaurant searches.
+- Starting-location text, for geocoding.
+- Names of requested restaurants that need a separate lookup.
+- The group's requested food categories and diets, near the plan's area, without saying who requested them.
+- The viewer's starting coordinates and restaurant coordinates, for Routes API travel estimates.
 
-A notice under the message box also explains training and retention (added in #111). It reads:
+If people answer about rides, a driver's route link includes riders' starting coordinates. The ride plan also shows names. Chat and allergy notes are not published with it.
+
+## How users are told
+
+The chat has a notice available before typing. Its visible title is “Processed by Anthropic's Claude. Where your messages go.” Opening it shows:
 
 Your messages and meal preferences are sent to Anthropic's Claude. Anthropic does not use API chats for training by default. Its standard retention policy is up to 30 days, with longer retention for flagged content or legal requirements. Your group sees the plan, not your chat. If you answer about rides, the plan shows your name with your ride.
 
-It ends with a link, “How your data is used”, to a privacy page (`/privacy`) that links to the three policies above. Users cannot currently choose a non-AI mode; automatic fallback after an error or spending limit is not an opt-out.
+It links to `/privacy`, which links to the provider policies and explains storage, rides, and deletion. This puts the explanation beside the chat instead of behind an agreement checkbox. The detailed text is collapsed by default, so users can miss it if they do not open the notice.
 
-Settle's own storage is separate: chats and preferences are encrypted in our database, and the server can decrypt them. Users can delete their account, leave a plan, or delete a plan they created. Records do not currently expire automatically.
+The old opening message is still stored, but the current chat shows a greeting screen and hides messages before the user's first message. We therefore do not count that opening message as a visible disclosure. The header now says “Your private assistant.” These display details were checked in code, not in a browser walkthrough.
+
+Users cannot choose a non-AI chat mode. Automatic fallback after an error or spending limit is not an opt-out.
+
+## Storage and memory
+
+Chats and preferences are encrypted in Settle's database; the server can decrypt them. On “I'm done,” registered accounts can also keep diet, allergies, foods ruled out or avoided, starting point, travel mode, car seats, and the quick-place answer for later plans. Guests have no cross-plan memory.
+
+Remembered details are offered for confirmation before reuse. They can be viewed and forgotten on `/account`. The offer is currently hidden with the stored opening message in the chat, even though it is sent to Claude; that display gap needs fixing.
+
+Leaving a plan removes the person's records from that plan; deleting a plan removes its plan records. Neither clears account memory. Deleting the account removes its memory too. Records do not currently expire automatically.
+
+The privacy page needs to catch up with this document's descriptions of Routes, named-restaurant lookup, autocomplete, and the full model context. Its existing ride and memory sections describe those sharing and deletion rules. Updating this document does not update that page automatically.
