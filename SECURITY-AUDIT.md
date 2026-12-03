@@ -81,7 +81,7 @@ not a formal CVSS score.
 | F1  | Open, and both narrower and cheaper than when found: a group of three or more now sees two things about its members' answers instead of a full log, and the extra account can be a guest with no email (see the note under F1) | #117 open |
 | F2  | Fixed: a plan is run again only after someone changes an answer, at most six times a day (`runsPerPlan`) | #118 closed |
 | F3  | Fixed: the creator can remove members, replace the invite link and set how many people fit (20 at most) | #119 closed |
-| F4  | Mostly fixed: security headers on every response. The Content Security Policy is still report-only and still allows inline scripts and styles | #120 closed |
+| F4  | Mostly fixed: security headers on every response. The Content Security Policy is still report-only and still allows inline scripts and styles. `Permissions-Policy` turned off the camera, the microphone and location at the time of the review; the microphone is now allowed for this site only (see "Added after the second review") | #120 closed |
 | F5  | Fixed: restaurant names from Google are cleaned and treated as untrusted text (`cleanPlaceName`), and the prompts they went into no longer exist | #121 closed |
 | F6  | Open, all five parts | #122 open |
 | F7  | Open, and there is one more old format to read than before (see the note under F7) | #123 open |
@@ -92,6 +92,23 @@ not a formal CVSS score.
 
 Since the first review the optimizer decides plans and the negotiation's model calls are gone (#130), so the
 only model calls left are the private chat's.
+
+### Added after the second review
+
+Speaking a chat message instead of typing it (#352, commit `3be36fa`) was added after `4ad7bb1`. It was read
+when it was written, not as part of the second review:
+
+- `Permissions-Policy` went from `microphone=()` to `microphone=(self)`. The camera and location stay off, and
+  a frame from another site still cannot ask for the microphone.
+- The browser's own speech recognition (`src/components/VoiceButton.tsx`) does the work. The sound goes from
+  the browser to its maker (Google in Chrome, Apple in Safari) and never reaches Settle's server; there is no
+  new server address, key or cost. The privacy page says so.
+- The words that come back are put in the message box as plain text, cut to the same length limit as a typed
+  message, and nothing is sent until the person presses send. From there it is an ordinary message, with the
+  same checks and rate limits.
+- The browser asks the person for the microphone each time its own rules say so. Settle keeps no recording.
+
+Not tested: real speech on a real device.
 
 ## What is already done well
 
