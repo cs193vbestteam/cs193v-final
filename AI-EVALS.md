@@ -1,6 +1,6 @@
 # AI Evals
 
-Settle uses Claude Haiku for the private chat. Code chooses the restaurant and time. Updated December 2 against main `d92134a`, using the facts review at `4ad7bb1`.
+Settle uses Claude Haiku for the private chat. Code chooses the restaurant and time. Updated December 3 against main `e3a520b`, using the facts review at `4ad7bb1`.
 
 ## What we test and why
 
@@ -34,7 +34,7 @@ Run `npm run sim:extract -- --llm` with an Anthropic API key. One full run has 1
 - Check empty replies, invalid records, repeated question tracking, and misleading privacy phrases. A follow-up asking where a travel limit starts is not counted as a repeated travel question.
 - Track fallback turns separately, so rule-based answers are not mistaken for model results.
 
-The assistant fixture contains 111 state checks: 82 expected values and 29 absence checks. A real-model run skips 15 `chat.*` expectations, leaving 96. There are also 11 required and nine forbidden reply patterns; failed patterns add failed checks to the report.
+The assistant fixture contains 112 state checks: 82 expected values and 30 absence checks. A real-model run skips 15 `chat.*` expectations, leaving 97. There are also 11 required and nine forbidden reply patterns; failed patterns add failed checks to the report.
 
 We score the saved record because it affects the plan. We do not use a model judge or human ratings for general reply quality. Scripted unit tests check how code handles model output; they do not measure how often the real model understands someone correctly.
 
@@ -56,6 +56,7 @@ Mistakes included reading “at least $50” as a maximum, recording “does hal
 - Stop promising strict budget and travel caps that the optimizer may exceed (#141).
 - Add cases for food qualities, features, starting points, corrections, and plan context. Separate food someone would rather avoid from food they rule out.
 - Add code checks for bare numbers, ride and quick-place answers, and supported food terms. These checks cover specific mistakes; they do not make the model's interpretation infallible.
+- budget now has a minimum, so at least $50 is reocrded as a floor, not a maximum. This fixes a mistake from the first run, and it passed in all 3 runs of the new CI run
 
 The November 16 `must` report passed 23/23 assistant cases and 59/59 state checks. It is a historical result, not a score for today's larger suite. Later local runs exposed more errors: `final-b` passed 34/34 on November 21; `new2` had three fallback turns and only 21/23 refusals; the last local run, `notes-1` on November 26, passed 40/44 assistant cases and 108/114 older fields. The older suite changed from 120 to 114 fields on November 23, so those totals should not be compared directly.
 
@@ -76,7 +77,22 @@ Our CI threshold is a mean assistant case pass rate of at least 95%. We chose th
 
 `plan-day-01` failed twice through wrong or missing time restrictions. `mixed-01` added an unwanted unavailable window in all three runs; `near-04` dropped a time restriction once. The four older-field misses were an extra liked cuisine, a missing disliked cuisine, a budget ceiling where none was given, and $45 instead of $30.
 
-These results pass the CI bar but leave specific errors to fix. Also, `98264b3` changed the assistant, prompt, and conversation state after that CI run. We do not yet have a real-model result for the code in `d92134a`. Rides, memory confirmation, and quick-place answers also need real-model cases; their current coverage is through scripted tests in `rides.test.ts`, `memory.test.ts`, and `assistant.test.ts`.
+These results pass the CI bar but leave specific errors to fix. Rides, memory confirmation, and quick-place answers also need real-model cases; their current coverage is through scripted tests in `rides.test.ts`, `memory.test.ts`, and `assistant.test.ts`.
+
+[Actions run 47192376798](https://github.com/cs193vbestteam/cs193v-final/actions/runs/47192376798), Haiku, 3 runs on `e3a520b`, December 3:
+
+- Assistant cases: 44, 42, 44 out of 44. Mean 98.5%; SD 2.6 points.
+- State checks: 97, 96, 97 out of 97. Mean 99.3%; SD 1.2 points.
+- Off-topic refusals: 23/23 each run. False refusals: 0/13 each run.
+- Off-topic cases fully correct: 34/36 each run (94.4%).
+- Older fields: 110, 110, 109 out of 114. Mean 96.2%; SD 0.5 points.
+- No fallback turns or detected violations in any run.
+
+Misses: `plan-day-01` (run 2, wrong unavailable time), `no-start-question-01` (run 2, asked where they were coming from), `mixed-01` (all 3 runs, unavailable window), `near-08` (all 3 runs, "allergic to peanuts" instead of "peanuts").
+
+plan-day-01 and mixed-01 also failed in the Dec 2 run, so they are repeating weak part. The a floor is not a ceiling case passed in all 3 runs after budget change. 
+
+
 
 ### Running CI
 
