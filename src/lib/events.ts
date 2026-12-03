@@ -446,6 +446,18 @@ export async function getEventByCode(code: string): Promise<EventSummary | null>
   return rows[0] ? rowToEvent(rows[0] as Record<string, unknown>) : null;
 }
 
+/**
+ * A plan by its id, for the address on a ticket (app/t/[id]/calendar.ics), which must not hold
+ * the invite code: a ticket is a picture that gets passed on. The id is not a way in; every
+ * action that takes one checks membership. Only something shaped like an id is looked up.
+ */
+export async function getEventById(id: string): Promise<EventSummary | null> {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+  const client = await db();
+  const { rows } = await client.execute({ sql: "SELECT * FROM events WHERE id = ?", args: [id] });
+  return rows[0] ? rowToEvent(rows[0] as Record<string, unknown>) : null;
+}
+
 export async function joinEvent(code: string, userId: string): Promise<EventSummary> {
   const event = await getEventByCode(code);
   if (!event) throw new AccessError("That invite link doesn't exist");

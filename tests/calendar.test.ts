@@ -77,6 +77,15 @@ describe("the calendar file of a settled plan", () => {
     expect(value(file, "DESCRIPTION")).toContain(PLAN.mapsUrl);
   });
 
+  it("has no link back to the plan when it is not given one: the file a ticket's holder gets", () => {
+    const { url, ...withoutLink } = PLAN;
+    const file = planCalendar(withoutLink)!;
+    expect(file).not.toMatch(/^URL:/m);
+    expect(file.replace(/\r\n /g, "")).not.toContain(url);
+    expect(value(file, "DESCRIPTION")).toContain("the plan your group settled on");
+    expect(file).toContain("END:VEVENT");
+  });
+
   it("does without an address or a Maps link", () => {
     const bare = planCalendar({ ...PLAN, address: undefined, mapsUrl: undefined })!;
     expect(value(bare, "LOCATION")).toBe("Gott's Palo Alto");
