@@ -67,7 +67,17 @@ test("the plan form has visible labels, the plan page is named after the plan, a
   await expect(page.getByText(/standard retention policy is up to 30 days/)).toBeVisible();
   await expect(page.getByRole("link", { name: /How your data is used/ })).toHaveAttribute("href", "/privacy");
 
-  // Nothing a person reads is smaller than 12px, and nothing they press is shorter than 24px.
+  // Nothing a person reads is smaller than 12px, and nothing they press is shorter than 24px. Measured
+  // once things have settled: a box caught mid-entrance is drawn scaled down a little, and was
+  // sometimes read as just under 24px on CI.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const { small, short } = await page.evaluate(() => {
     const shown = (el: Element) => {
       const r = el.getBoundingClientRect();

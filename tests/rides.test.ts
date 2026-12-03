@@ -2,7 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ResultCard } from "@/components/ResultCard";
-import { RIDE_NAMED, RIDE_QUESTIONS, RIDE_REMINDERS, RIDE_START_HINT, assistantTurn } from "@/lib/assistant";
+import { RIDE_NAMED, RIDE_QUESTIONS, RIDE_START_HINT, assistantTurn } from "@/lib/assistant";
 import { TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { createUser } from "@/lib/auth";
 import { encryptJson, scope } from "@/lib/crypto";
@@ -449,7 +449,12 @@ describe("the assistant asks everyone about rides, once", () => {
   }
   const systemOf = (fetchMock: ReturnType<typeof stubModel>, call: number) =>
     JSON.parse(String((fetchMock.mock.calls[call][1] as { body: string }).body)).system as string;
-  async function converse(messages: string[], start: MemberState = emptyMemberState(), pool = POOL) {
+  /** Everything else is settled: rides come last, once nothing else is left to ask. */
+  const ready = (): MemberState => {
+    const empty = emptyMemberState();
+    return { ...empty, chat: { ...empty.chat, answered: ["time", "diet"], asked: ["budget", "travel", "cuisine"] } };
+  };
+  async function converse(messages: string[], start: MemberState = ready(), pool = POOL) {
     const history: ChatTurn[] = [{ role: "assistant", content: OPENING_MESSAGE }];
     let current = start;
     const replies: string[] = [];
@@ -464,29 +469,25 @@ describe("the assistant asks everyone about rides, once", () => {
   }
   const DONE = 'Got it. You can add anything else, or press "I\'m done".';
 
-  it("asks how they are getting there and about rides in the first reply, and says the plan names people", async () => {
+  it("asks how they are getting there and about rides once nothing else is left, and says the plan names people", async () => {
     stubModel(() => ({ reply: DONE, update: { time: { only: [{ meal: "dinner" }] }, nothingTheyCannotEat: true } }));
     const { state: after, replies } = await converse(["dinner, I eat everything"]);
     expect(replies[0].endsWith(RIDE_QUESTIONS.full + RIDE_START_HINT)).toBe(true);
     expect(RIDE_QUESTIONS.full).toContain("who drives and who rides with whom");
     // A rider's starting point goes to their driver (route-links.ts): every version of the question says so.
-    for (const question of [...Object.values(RIDE_QUESTIONS), ...Object.values(RIDE_REMINDERS), RIDE_NAMED])
+    for (const question of [...Object.values(RIDE_QUESTIONS), RIDE_NAMED])
       expect(question).toContain("a driver sees where to pick their riders up");
+    expect(RIDE_QUESTIONS.full).toContain("optional");
     expect(after.chat.ride).toBe("asking");
   });
 
-  it("asks once more, kindly, when the next message does not answer, and then leaves it alone", async () => {
+  it("asks only once: when the next message does not answer, it leaves it alone", async () => {
     stubModel(() => ({ reply: DONE, update: {} }));
-    const { state: after, replies } = await converse(["dinner, I eat everything", "ok", "that's all", "thanks"]);
+    const { state: after, replies } = await converse(["dinner, I eat everything", "ok", "that's all"]);
     expect(replies[0].endsWith(RIDE_QUESTIONS.full + RIDE_START_HINT)).toBe(true);
-    // The reminder says it is a second ask, that it can be skipped, and still that the plan names people.
-    expect(replies[1].endsWith(RIDE_REMINDERS.full)).toBe(true);
-    expect(RIDE_REMINDERS.full).toContain("once more");
-    expect(RIDE_REMINDERS.full).toContain("fine to skip");
-    expect(RIDE_REMINDERS.full).toContain("who drives and who rides with whom");
-    // Twice in all: nothing about rides in any later reply.
+    // Nothing about rides in any later reply.
+    expect(replies[1]).toBe(DONE);
     expect(replies[2]).toBe(DONE);
-    expect(replies[3]).toBe(DONE);
     expect(after.chat.ride).toBe("done");
     expect(rideStatus(after)).toBe("asked");
     // Unanswered, they are neither a driver nor a rider, and nothing of them is in the plan's rides.
@@ -498,34 +499,28 @@ describe("the assistant asks everyone about rides, once", () => {
     });
   });
 
-  it("does not ask how they travel a second time in the reminder when the model's reply already does", async () => {
-    stubModel((_m, call) => ({
-      reply: call === 0 ? DONE : "Got it. Where will you be coming from, and how are you getting there?",
-      update: {},
-    }));
-    const { replies } = await converse(["dinner", "around 30"]);
-    expect(replies[1].endsWith(RIDE_REMINDERS.either)).toBe(true);
-    expect(RIDE_REMINDERS.either).not.toContain("how are you getting there");
-    expect(RIDE_REMINDERS.either).toContain("fine to skip");
-  });
-
-  it("words the reminder for what it knows, and takes the answer to it like the answer to the question", async () => {
-    // By what was said, not by the call's number: the two conversations below share this model.
-    stubModel((message) =>
-      message === "I'm driving" || message === "biking"
-        ? { reply: DONE, update: { travel: { mode: message === "biking" ? "bike" : "drive" } } }
-        : message === "ok sure"
-          ? { reply: "Got it.", update: { ride: { accepts: true } } }
-          : { reply: message === "2" ? "Got it." : DONE, update: {} },
+  it("waits while anything else is still being asked, and then comes in a message of its own", async () => {
+    stubModel((_m, call) =>
+      call === 0
+        ? {
+            reply: "Got it. Is there anything you can't eat?",
+            asks: "diet",
+            update: { time: { only: [{ meal: "dinner" }] } },
+          }
+        : { reply: DONE, update: { nothingTheyCannotEat: true } },
     );
-    const driver = await converse(["I'm driving", "hm", "2"]);
-    expect(driver.replies[1].endsWith(RIDE_REMINDERS.driver)).toBe(true);
-    expect(driver.state.prefs.ride).toEqual({ seats: 2 });
-    expect(driver.replies[2]).not.toContain("once more");
-
-    const biker = await converse(["biking", "hm", "ok sure"]);
-    expect(biker.replies[1].endsWith(RIDE_REMINDERS.rider)).toBe(true);
-    expect(biker.state.prefs.ride).toEqual({ accepts: true });
+    const asked: MemberState = { ...ready(), chat: { ...ready().chat, answered: [] } };
+    const { state: after, replies } = await converse(["dinner"], asked);
+    expect(replies[0]).toBe("Got it. Is there anything you can't eat?");
+    expect(after.chat.ride).toBeNull();
+    // Not while what they cannot eat is still needed, even when the reply asks nothing.
+    stubModel(() => ({ reply: DONE, update: {} }));
+    const early = await converse(["hm"], asked);
+    expect(early.replies[0]).not.toContain(RIDE_QUESTIONS.full);
+    stubModel(() => ({ reply: DONE, update: { nothingTheyCannotEat: true } }));
+    const next = await converse(["I eat everything"], after);
+    expect(next.replies[0].endsWith(RIDE_QUESTIONS.full + RIDE_START_HINT)).toBe(true);
+    expect(next.replies[0].match(/\?/g)).toHaveLength(2);
   });
 
   it("asks a driver about seats and anyone else about taking a ride, when it already knows how they travel", async () => {
@@ -539,14 +534,12 @@ describe("the assistant asks everyone about rides, once", () => {
     expect((await converse(["I'll walk over"])).replies[0].endsWith(RIDE_QUESTIONS.rider + RIDE_START_HINT)).toBe(true);
   });
 
-  it("asks for a rough starting area with it, unless the start is known or the reply already asks", async () => {
+  it("asks for a rough starting area with it, unless the start is known", async () => {
     expect(RIDE_START_HINT).toContain("A rough starting area is enough");
     stubModel(() => ({ reply: DONE, update: { travel: { mode: "bike" } } }));
-    const known: MemberState = { ...emptyMemberState(), startPoint: { label: "Stanford campus", ...QUAD } };
+    const known: MemberState = { ...ready(), startPoint: { label: "Stanford campus", ...QUAD } };
     const { replies } = await converse(["I'll bike"], known);
     expect(replies[0].endsWith(RIDE_QUESTIONS.rider)).toBe(true);
-    // The reminder is short: it does not repeat the hint.
-    expect(RIDE_REMINDERS.full).not.toContain("starting area");
   });
 
   it("leaves the model's own question about rides alone, and adds that the plan names people", async () => {
@@ -557,13 +550,6 @@ describe("the assistant asks everyone about rides, once", () => {
       `${own} The plan shows the group who drives and who rides with whom, and a driver sees where to pick their riders up.`,
     );
     expect(after.chat.ride).toBe("asking");
-  });
-
-  it("does not ask twice how they travel when the model's reply already does", async () => {
-    stubModel(() => ({ reply: "Got it. Where will you be coming from, and are you walking or driving?", update: {} }));
-    const { replies } = await converse(["dinner"]);
-    expect(replies[0].endsWith(RIDE_QUESTIONS.either)).toBe(true);
-    expect(replies[0]).not.toContain("how are you getting there");
   });
 
   it("records a driver's seats, from words or from a bare number, and tells the model the question was asked", async () => {
@@ -603,7 +589,7 @@ describe("the assistant asks everyone about rides, once", () => {
           ? { reply: "Got it.", update: { cuisine: { liked: ["Thai"] } } }
           : { reply: "Got it.", update: { ride: { seats: 4 } } },
     );
-    // "Sounds good" comes after the question and its reminder have both passed.
+    // "Sounds good" comes after the question has passed unanswered.
     const { state: after } = await converse(["under 40", "Thai", "or Thai-ish", "sounds good"]);
     expect(after.prefs.ride).toBeUndefined();
   });
@@ -669,9 +655,9 @@ describe("the assistant asks everyone about rides, once", () => {
     expect(TOOL.input_schema.properties.update.properties.ride.properties).toHaveProperty("seats");
     expect(TOOL.input_schema.properties.update.properties.travel.properties.mode.enum).toContain("rideshare");
     expect(stateBlock(emptyMemberState())).not.toContain("Rides:");
-    // Once both asks have passed, the model is told not to raise it in its own words either.
+    // Once the ask has passed, the model is told not to raise it in its own words either.
     const done = { ...emptyMemberState(), chat: { ...emptyMemberState().chat, ride: "done" as const } };
-    expect(stateBlock(done)).toContain("Do not ask how they travel, or about rides, again in any form");
+    expect(stateBlock(done)).toContain("do not ask how they travel, or about rides, again in any form");
   });
 });
 

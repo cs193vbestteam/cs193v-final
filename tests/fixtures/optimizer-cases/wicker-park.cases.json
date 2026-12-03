@@ -82,12 +82,12 @@
             "cannotCome": 0
           },
           {
-            "restaurantId": "wicker-park-022",
+            "restaurantId": "wicker-park-019",
             "startTime": "18:00",
             "cannotCome": 0
           },
           {
-            "restaurantId": "wicker-park-019",
+            "restaurantId": "wicker-park-022",
             "startTime": "18:00",
             "cannotCome": 0
           }
@@ -175,12 +175,12 @@
         }
       ],
       "expected": {
-        "restaurantId": "wicker-park-082",
+        "restaurantId": "wicker-park-095",
         "startTime": "18:00",
         "cannotCome": 0,
         "alternatives": [
           {
-            "restaurantId": "wicker-park-095",
+            "restaurantId": "wicker-park-082",
             "startTime": "18:00",
             "cannotCome": 0
           },

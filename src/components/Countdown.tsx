@@ -16,8 +16,11 @@ export function timeLeft(ms: number): string {
 /**
  * How long until a timed plan works itself out. At zero it asks the page for fresh data, which is
  * also what gets the plan worked out (planPulseAction).
+ *
+ * `unfinished` is for a viewer who is not done: the plan is made from whoever is done by then, and
+ * nothing else on the page says they would be left out of it.
  */
-export function Countdown({ until }: { until: number }) {
+export function Countdown({ until, unfinished = false }: { until: number; unfinished?: boolean }) {
   const router = useRouter();
   // The server and the browser read the clock at different moments, so the first text is drawn in the browser.
   const [left, setLeft] = useState<number | null>(null);
@@ -31,5 +34,11 @@ export function Countdown({ until }: { until: number }) {
     if (left !== null && left <= 0) router.refresh();
   }, [left, router]);
   if (left === null) return null;
-  return <span>{left > 0 ? `Settles in ${timeLeft(left)}` : "Time is up"}</span>;
+  if (left <= 0) return <span>Time is up</span>;
+  return (
+    <span>
+      Settles in {timeLeft(left)}
+      {unfinished && " · finish to be counted"}
+    </span>
+  );
 }

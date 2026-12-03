@@ -21,6 +21,8 @@ import {
   type PlaceResult,
   geocode,
   HOME_REGION,
+  placeLocation,
+  suggestLocations,
 } from "@/lib/places";
 import { candidatePool, shortlist } from "@/lib/mediator";
 import { summarize } from "@/lib/pool";
@@ -428,5 +430,94 @@ describe("ratings, closed places and what the group is shown", () => {
     expect(out.a).toMatchObject({ rating: 4.5, ratingCount: 120, address: "1 Main St" });
     expect(out.b).not.toHaveProperty("rating");
     expect(out.b).not.toHaveProperty("mapsUrl");
+  });
+});
+
+describe("location suggestions (#329)", () => {
+  const JAPANTOWN = { lat: 37.785, lng: -122.4294 };
+
+  it("turns Autocomplete's predictions into labelled suggestions, leaning towards home", async () => {
+    const calls: { url: string; body: Record<string, unknown>; mask: string }[] = [];
+    const fetcher = (async (url: unknown, init?: RequestInit) => {
+      calls.push({
+        url: String(url),
+        body: JSON.parse(String(init?.body)),
+        mask: (init?.headers as Record<string, string>)["X-Goog-FieldMask"],
+      });
+      return json({
+        suggestions: [
+          {
+            placePrediction: {
+              placeId: "ChIJ_japantown_sf",
+              text: { text: "Japantown, San Francisco, CA, USA" },
+              structuredFormat: { mainText: { text: "Japantown" }, secondaryText: { text: "San Francisco, CA, USA" } },
+            },
+          },
+          { placePrediction: { placeId: "bad id!", text: { text: "Not sent back" } } },
+          { queryPrediction: { text: { text: "japantown restaurants" } } },
+        ],
+      });
+    }) as unknown as typeof fetch;
+    expect(await suggestLocations("san francisco japan town", "k", "tok123", fetcher)).toEqual([
+      {
+        placeId: "ChIJ_japantown_sf",
+        label: "Japantown, San Francisco, CA, USA",
+        main: "Japantown",
+        secondary: "San Francisco, CA, USA",
+      },
+    ]);
+    expect(calls[0].url).toContain("places:autocomplete");
+    expect(calls[0].body).toMatchObject({ input: "san francisco japan town", sessionToken: "tok123" });
+    expect(calls[0].mask).toContain("placePrediction.placeId");
+  });
+
+  it("searches a picked suggestion where it is, not where a text search of the words lands", async () => {
+    const urls: string[] = [];
+    const fetcher = vi.fn(async (url: RequestInfo | URL) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes("/places/ChIJ_japantown_sf"))
+        return json({ location: { latitude: JAPANTOWN.lat, longitude: JAPANTOWN.lng } });
+      if (u.includes("searchText")) return json(GEOCODE_RESPONSE); // Stanford: must not be used
+      return json(fixture);
+    }) as unknown as typeof fetch;
+    const pool = await resolvePool("Japantown, San Francisco, CA, USA", "k", fetcher, {
+      placeId: "ChIJ_japantown_sf",
+      sessionToken: "tok123",
+    });
+    if (pool.source !== "places") throw new Error(`expected places, got ${JSON.stringify(pool)}`);
+    expect(pool.center).toEqual(JAPANTOWN);
+    expect(urls.some((u) => u.includes("searchText"))).toBe(false);
+    expect(urls[0]).toContain("sessionToken=tok123");
+  });
+
+  it("does not send a malformed place id, and reads a gone one as not found", async () => {
+    const fetcher = vi.fn(async () => new Response("", { status: 404 })) as unknown as typeof fetch;
+    expect(await placeLocation("../../evil", "k", undefined, fetcher)).toBeNull();
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(await resolvePool("Somewhere", "k", fetcher, { placeId: "ChIJ_gone_place" })).toMatchObject({
+      source: "seed",
+      cause: "not-found",
+    });
+  });
+});
+
+describe("a refused Places call", () => {
+  it("says in the log what Google said was wrong, without the key", async () => {
+    const fetcher = vi.fn(async () =>
+      Response.json(
+        {
+          error: { code: 400, status: "INVALID_ARGUMENT", message: "API key not valid. Please pass a valid API key." },
+        },
+        { status: 400 },
+      ),
+    ) as unknown as typeof fetch;
+    const pool = await resolvePool("Japantown", "secret-key", fetcher);
+    expect(pool).toMatchObject({
+      source: "seed",
+      cause: "error",
+      reason: "Places places:searchText 400 (INVALID_ARGUMENT: API key not valid. Please pass a valid API key.)",
+    });
+    if (pool.source === "seed") expect(pool.reason).not.toContain("secret-key");
   });
 });

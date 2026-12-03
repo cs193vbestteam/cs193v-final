@@ -17,7 +17,10 @@ export type TicketFacts = {
   cost: string;
   /** "Thai" */
   kind: string;
-  /** Where the code on the stub leads: the plan's calendar file, or its page (members only) for a plan with no date. */
+  /**
+   * Where the code on the stub leads: the plan's calendar file, or Settle's front page for a plan
+   * with no date. Never an address with the plan's invite code in it: the picture gets passed on.
+   */
   url: string;
   /** The code is the calendar file, and the stub says so. */
   calendar?: boolean;
@@ -162,7 +165,47 @@ function drawTicket(canvas: HTMLCanvasElement, t: TicketFacts, fonts: { serif: s
   if (t.calendar) {
     label("Scan to add", mid, by + box + 34, "center");
     label("to your calendar", mid, by + box + 62, "center");
-  } else label("Scan for the plan", mid, by + box + 42, "center");
+  } else label("Scan to open Settle", mid, by + box + 42, "center");
+}
+
+/** Draws the ticket in the page's own typefaces, read from elements that use them, once they have loaded. */
+async function drawWithPageFonts(canvas: HTMLCanvasElement | null, probe: HTMLElement | null, ticket: TicketFacts) {
+  await document.fonts?.ready;
+  const family = (cls: string) => {
+    const el = probe?.querySelector(`.${cls}`);
+    return el ? getComputedStyle(el).fontFamily : "sans-serif";
+  };
+  if (canvas)
+    drawTicket(canvas, ticket, { serif: family("font-serif"), sans: family("font-sans"), mono: family("font-mono") });
+}
+
+function FontProbe({ at }: { at: React.RefObject<HTMLSpanElement | null> }) {
+  return (
+    <span ref={at} aria-hidden className="sr-only">
+      <span className="font-serif">a</span>
+      <span className="font-sans">a</span>
+      <span className="font-mono">a</span>
+    </span>
+  );
+}
+
+/**
+ * The ticket as a picture on a page, drawn by the same code as the one people share, so the
+ * first page shows what a group gets and cannot drift from it. The facts are an example; its
+ * code leads to this site, since there is no plan behind it.
+ */
+export function TicketPicture({ ticket, className }: { ticket: Omit<TicketFacts, "url">; className?: string }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    void drawWithPageFonts(canvas.current, probe.current, { ...ticket, url: window.location.origin });
+  }, [ticket]);
+  return (
+    <>
+      <FontProbe at={probe} />
+      <canvas ref={canvas} width={W} height={H} aria-hidden className={className} />
+    </>
+  );
 }
 
 /**
@@ -179,18 +222,7 @@ export function ShareTicket({ ticket, message }: { ticket: TicketFacts; message:
   async function open() {
     dialog.current?.showModal();
     setNote("");
-    // The page's own typefaces, read from elements that use them, once they have loaded.
-    await document.fonts?.ready;
-    const family = (cls: string) => {
-      const el = probe.current?.querySelector(`.${cls}`);
-      return el ? getComputedStyle(el).fontFamily : "sans-serif";
-    };
-    if (canvas.current)
-      drawTicket(canvas.current, ticket, {
-        serif: family("font-serif"),
-        sans: family("font-sans"),
-        mono: family("font-mono"),
-      });
+    await drawWithPageFonts(canvas.current, probe.current, ticket);
   }
 
   useEffect(() => {
@@ -245,17 +277,13 @@ export function ShareTicket({ ticket, message }: { ticket: TicketFacts; message:
         onClick={(e) => e.target === e.currentTarget && dialog.current?.close()}
       >
         <div className="max-h-[90vh] overflow-y-auto p-5">
-          <span ref={probe} aria-hidden className="sr-only">
-            <span className="font-serif">a</span>
-            <span className="font-sans">a</span>
-            <span className="font-mono">a</span>
-          </span>
+          <FontProbe at={probe} />
           <canvas
             ref={canvas}
             width={W}
             height={H}
             role="img"
-            aria-label={`${[ticket.place, ticket.address, ticket.date, ticket.time, ticket.cost, ticket.kind].filter(Boolean).join(", ")}. With a code that ${ticket.calendar ? "adds the plan to your calendar" : "opens the plan"}.`}
+            aria-label={`${[ticket.place, ticket.address, ticket.date, ticket.time, ticket.cost, ticket.kind].filter(Boolean).join(", ")}. With a code that ${ticket.calendar ? "adds the plan to your calendar" : "opens Settle"}.`}
             className="block h-auto w-full rounded-xl"
           />
           <div className="mt-4 grid gap-2 sm:grid-cols-3">

@@ -44,8 +44,12 @@ export type Variable = (typeof VARIABLES)[number];
 /** A person can press "I'm done" once these two are settled. Everything else may stay empty. */
 export const REQUIRED: readonly Variable[] = ["time", "diet"];
 
-/** After this many replies the assistant stops asking and only confirms. */
-export const MAX_ASSISTANT_TURNS = 8;
+/**
+ * After this many replies the assistant stops asking and only confirms. One question per reply
+ * needs more replies than when they were asked together: five topics, the counter-place question
+ * and rides, with room for a follow-up or two.
+ */
+export const MAX_ASSISTANT_TURNS = 10;
 
 const ChatStateSchema = z.object({
   /** Variables the assistant has asked about. Each is asked at most once (see `allowedToAsk`). */
@@ -76,12 +80,11 @@ const ChatStateSchema = z.object({
   quickPlaces: z.enum(["due", "asking", "asked"]).nullable().default(null),
   /**
    * The question about rides (`rideStatus`; rides.ts): how they are getting there, whether
-   * they can drive others, whether they would take a ride. It is asked, and asked once more,
-   * gently, if the next message does not answer it; then it is left alone.
+   * they can drive others, whether they would take a ride. It is optional, so it is asked once,
+   * by itself, after everything else; if the next message does not answer it, it is left alone.
    *   `asking`     the last reply asked, so a short "sure" or "3" in the next message answers it
-   *   `asked`      that message did not answer: the reminder is due
-   *   `reminding`  the last reply was the reminder, and is answered like the question
-   *   `done`       the reminder went unanswered too; not asked again
+   *   `asked`, `reminding`  only in chats saved when an unanswered question was asked again
+   *   `done`       asked and not answered; not asked again
    */
   ride: z.enum(["asking", "asked", "reminding", "done"]).nullable().default(null),
   /** Bookkeeping for the rule-based fallback only (extract-rules.ts). The model path ignores it. */
@@ -197,11 +200,10 @@ export function allowedToAsk(state: MemberState): Variable[] {
   if (turns >= MAX_ASSISTANT_TURNS) return [];
   // The two things the plan cannot do without may be asked until they are answered.
   const needed = REQUIRED.filter((v) => !answered.includes(v));
-  // Everything else shares ONE question (#156): people in the user test wanted to stop after a
-  // few messages. Once any of them has been asked about, none of the others is.
-  const optional = VARIABLES.filter((v) => !REQUIRED.includes(v));
-  const extra = optional.some((v) => asked.includes(v)) ? [] : optional.filter((v) => !answered.includes(v));
-  return VARIABLES.filter((v) => needed.includes(v) || extra.includes(v));
+  // Everything else is asked once each, one per message: a paragraph of questions at once was
+  // too much to answer. What was asked and left unanswered is not asked again (#156).
+  const optional = VARIABLES.filter((v) => !REQUIRED.includes(v) && !asked.includes(v) && !answered.includes(v));
+  return VARIABLES.filter((v) => needed.includes(v) || optional.includes(v));
 }
 
 /**
@@ -219,17 +221,16 @@ export function quickPlacesStatus(state: MemberState): "answered" | "asked" | "a
 }
 
 /**
- * Where the question about rides stands for this person. Everyone is asked: a carpool only
- * works when every car and everyone who needs a seat is known. Someone who does not answer is
- * reminded once (`remind`), kindly, and after that it is theirs to bring up: they count as not
- * driving and not wanting a ride, and the plan does not name them. Answering it either way
- * settles it. Whether a plan can use the answer at all (its places need coordinates) is the
+ * Where the question about rides stands for this person. Everyone is asked, once: a carpool only
+ * works when every car and everyone who needs a seat is known, but it matters less than anything
+ * else, so it comes last and is never pressed. Someone who does not answer is not asked again:
+ * it is theirs to bring up, they count as not driving and not wanting a ride, and the plan does
+ * not name them. Whether a plan can use the answer at all (its places need coordinates) is the
  * asker's to check (assistant.ts).
  */
-export function rideStatus(state: MemberState): "answered" | "ask" | "remind" | "asked" {
+export function rideStatus(state: MemberState): "answered" | "ask" | "asked" {
   if (state.prefs.ride !== undefined) return "answered";
-  if (state.chat.ride === null) return "ask";
-  return state.chat.ride === "asked" ? "remind" : "asked";
+  return state.chat.ride === null ? "ask" : "asked";
 }
 
 /** The last reply asked about rides (the question or its reminder), so this message may be the answer. */

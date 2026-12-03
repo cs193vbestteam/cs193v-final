@@ -163,6 +163,17 @@ describe("what the old negotiation engine is handed (transitional)", () => {
     expect(after.prefs.cuisine?.scores).toMatchObject({ hot_pot_restaurant: 1, korean_restaurant: 1 });
     // Chinese food stays the next best thing; the old reader's view of it as "liked" is not written back.
     expect(after.prefs.cuisine?.scores?.chinese_restaurant).toBe(NEAR_SCORE);
+    // What gives way first is not what matters most: one thing named puts the other two ahead of it (#249).
+    expect(applyLegacyUpdate(before, { concessionOrder: ["cuisine"] }).prefs.priority).toEqual([
+      "budget",
+      "travel",
+      "cuisine",
+    ]);
+    expect(applyLegacyUpdate(before, { concessionOrder: ["travel", "budget"] }).prefs.priority).toEqual([
+      "cuisine",
+      "budget",
+      "travel",
+    ]);
     const ruledOut = applyLegacyUpdate(after, { dislikedCuisines: ["korean"] });
     expect(ruledOut.prefs.cuisine?.excluded).toEqual(["korean_restaurant"]);
     expect(ruledOut.prefs.cuisine?.scores?.korean_restaurant).toBeUndefined();

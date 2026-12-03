@@ -15,6 +15,7 @@ import {
   mergeConstraints,
   missingFields,
   nextProbe,
+  SOFT_DIM_LABELS,
 } from "./constraints";
 import { mealStartTimes, type Meal } from "./optimizer-input";
 
@@ -559,7 +560,7 @@ export const OPENING_MESSAGE =
 
 /** "I don't mind" is an answer: the question is settled with no limit or no preference. */
 const INDIFFERENT =
-  /\b(whatever|anything|any|anytime|whenever|don'?t (really )?(care|mind)|no (real )?(limit|preference)|up to you|flexible|easy)\b|随便|都行|无所谓/i;
+  /\b(whatever|anything|any|anytime|whenever|(?:don'?t?|do not) (really )?(care|mind)|no (real )?(limit|preference)|up to you|flexible|easy)\b|随便|都行|无所谓/i;
 /** "Not sure" is not: they have a limit and can't name it, so an either/or helps them find it. */
 const VAGUE = /\b(idk|dunno|not sure|depends|no idea|hard to say)\b/i;
 
@@ -759,11 +760,13 @@ export function answerPending(
         const m = t.match(re);
         if (m && m.index !== undefined) hits.push({ dim, at: m.index });
       };
-      find(/\b(cuisine|food|type of food|menu)\b/, "cuisine");
+      find(/\b(cuisine|food|type of food|menu|taste|flavou?r)\b/, "cuisine");
       find(/\b(distance|travel|far|drive|driving|location)\b/, "travel");
       find(/\b(budget|price|money|cost|spend)\b/, "budget");
-      if (hits.length === 0)
-        return /^\W*(neither|none|nothing|no|nope|nah|not sure|idk)\W*$/.test(t) ? { pending: null } : null;
+      // The question is optional and asked once (#249). "Don't care" answers it: nothing is ranked.
+      // A message that states something else is read normally. Anything else is not understood,
+      // and the question is closed all the same, never asked again and again.
+      if (hits.length === 0) return Object.keys(extractRules(text)).length ? null : { pending: null };
       hits.sort((x, y) => x.at - y.at);
       return { concessionOrder: hits.map((h) => h.dim), pending: null };
     }
@@ -826,17 +829,24 @@ export function ruleTurn(text: string, current: Constraints, context: ProbeConte
       ? INDIFFERENT.test(text) || SKIP_START.test(text.toLowerCase())
         ? "OK, no cuisine preference."
         : `I can only look for ${CUISINES.join(", ")}, so I've left cuisine open.`
-      : answeredProbe
-        ? "Noted."
-        : update.budgetNoLimit
-          ? "OK, no budget limit on your side."
-          : update.travelNoLimit
-            ? "OK, any distance works for you."
-            : update.avoidNotes?.length
-              ? avoidAck(update)
-              : gotSomething
-                ? "Got it, noted privately."
-                : "Sorry, I didn't catch anything specific there.";
+      : answeredProbe && current.pending === "concession" && !update.concessionOrder
+        ? isShrug(text) || /^\W*(neither|none|nothing|no|nope|nah|not sure|idk)\W*$/i.test(text)
+          ? "OK, none of them goes before the others."
+          : "I couldn't tell which of those you meant, so I'll weigh them the same."
+        : answeredProbe && update.concessionOrder?.length
+          ? // Said back, so someone who meant the opposite ("taste" as what matters) can see it and say so.
+            `Got it: ${update.concessionOrder.map((d) => SOFT_DIM_LABELS[d].toLowerCase()).join(", then ")} would give way first.`
+          : answeredProbe
+            ? "Noted."
+            : update.budgetNoLimit
+              ? "OK, no budget limit on your side."
+              : update.travelNoLimit
+                ? "OK, any distance works for you."
+                : update.avoidNotes?.length
+                  ? avoidAck(update)
+                  : gotSomething
+                    ? "Got it, noted privately."
+                    : "Sorry, I didn't catch anything specific there.";
 
   if (after.pending && after.pending.startsWith("vague_"))
     return { update, reply: `${PENDING_QUESTIONS[after.pending]}` };

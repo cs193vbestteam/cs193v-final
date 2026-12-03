@@ -429,6 +429,41 @@ const keyOf = (r: NamedRestaurant) => r.id ?? `name:${r.name.toLowerCase()}`;
 const without = (list: readonly NamedRestaurant[] | undefined, keys: Set<string>) =>
   (list ?? []).filter((r) => !keys.has(keyOf(r)));
 
+/** How many letters to add, drop or change to turn one text into the other, counted up to `max` + 1. */
+function typos(a: string, b: string, max: number): number {
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    const next = [i];
+    for (let j = 1; j <= b.length; j++)
+      next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    row = next;
+  }
+  return row[b.length];
+}
+
+/**
+ * Whether a newly typed name is an earlier one typed again, correctly: "chef zhao kitch", then
+ * "chef zhao kitchen" (#262). Kept tight, because two real places often differ by a word: the
+ * names must have the same number of words, and either one finishes a word the other cut short
+ * or, in a name of some length, they differ by a letter (two in a long one). "Thai Basil" and
+ * "Thai Basil Kitchen" stay two.
+ */
+export function sameNameRetyped(a: string, b: string): boolean {
+  const [x, y] = [plain(a), plain(b)];
+  // "Zareens" and "Zareen's": the same letters, with or without the apostrophe.
+  if (x === y || x.replace(/ /g, "") === y.replace(/ /g, "")) return true;
+  if (Math.min(x.length, y.length) < 5 || x.split(" ").length !== y.split(" ").length) return false;
+  // A number is never a slip of the hand: "Sushi 1" and "Sushi 2" are two places.
+  const digits = (t: string) => t.replace(/\D+/g, " ").trim();
+  if (digits(x) !== digits(y)) return false;
+  if (x.startsWith(y) || y.startsWith(x)) return true;
+  // Short names are too close to each other for this ("Pho Ha", "Pho Hoa").
+  if (Math.min(x.length, y.length) < 8) return false;
+  const allowed = Math.min(x.length, y.length) >= 12 ? 2 : 1;
+  return typos(x, y, allowed) <= allowed;
+}
+
 const BARE_NUMBER = /^\W*\$?\s*(\d{1,4})\s*(dollars?|bucks|usd|min|mins|minutes?|m)?\W*$/i;
 
 /**
@@ -569,14 +604,14 @@ function finishTurn(
   // Not when it already says how to finish (the off-topic reply does), and never past the cap on
   // a reply's length.
   if (!/[?？]/.test(reply) && !/I(?:'|’)m done/i.test(reply)) {
-    // One thing at a time: a required question that is still open comes first, by itself. Then
-    // the optional ones together, once (#156): what was already asked and left unanswered is not
-    // asked again, and the person is told how to finish instead.
+    // One thing at a time: a required question that is still open comes first. Then the
+    // optional ones, one per message and each once (#156): what was already asked and left
+    // unanswered is not asked again, and the person is told how to finish instead.
     const steps = answerProgress(state).filter((step) => !step.done);
     const needed = steps.filter((step) => step.required).map((step) => step.topic);
-    const open = needed.length
-      ? needed.slice(0, 1)
-      : steps.filter((step) => !state.chat.asked.includes(step.topic)).map((step) => step.topic);
+    const open = (
+      needed.length ? needed : steps.filter((step) => !state.chat.asked.includes(step.topic)).map((step) => step.topic)
+    ).slice(0, 1);
     const next = open.length ? followUp(open) : closingLine(state);
     if (reply.length + 1 + next.length <= MAX_REPLY_CHARS) {
       const [first, ...rest] = open;
@@ -654,7 +689,7 @@ function offTopicTurn(state: MemberState): AssistantTurn {
 /** Added to a reply that asks about budget, in the one other language the code can tell apart. */
 export const PRIVATE_NUMBER = " (Your number stays private.)";
 export const PRIVATE_NUMBER_ZH = "（这个数字只有你自己能看到。）";
-const PRIVATE_ALREADY = /stays? private|is private|只有你|保密/i;
+const PRIVATE_ALREADY = /stays? private|is private|nobody else will see|只有你|保密/i;
 const CANNOT_CHECK =
   /can(?:no|')t (?:be )?check|cannot (?:be )?check|not (?:be )?checked|unable to check|check with the (?:place|restaurant)|don'?t list allergens/i;
 
@@ -1034,8 +1069,8 @@ function applyOutput(
     if (driver && prefs.travel && prefs.travel.mode !== travelMode && travelMode)
       put("travel", { ...prefs.travel, mode: travelMode });
   }
-  // A message that did not answer moves the question on: to its reminder, then to rest.
-  const ride = state.chat.ride === "asking" ? "asked" : state.chat.ride === "reminding" ? "done" : state.chat.ride;
+  // A message that did not answer leaves the question alone: rides are optional and asked once.
+  const ride = state.chat.ride === "asking" || state.chat.ride === "reminding" ? "done" : state.chat.ride;
   const quickPlaces =
     state.chat.quickPlaces === "asking"
       ? "asked"
@@ -1062,8 +1097,13 @@ function applyOutput(
       (r) => !wantedNew.some((w) => keyOf(w) === keyOf(r)),
     );
     const touched = new Set([...wantedNew, ...excludedNew].map(keyOf));
-    const wanted = [...without(prefs.wantedRestaurants, touched), ...wantedNew].slice(-LIMITS.namedRestaurants);
-    const excluded = [...without(prefs.excludedRestaurants, touched), ...excludedNew].slice(-LIMITS.namedRestaurants);
+    // A name that found no place, typed again with a letter put right, is the same wish: the
+    // earlier spelling goes, instead of staying beside its correction as a second place (#262).
+    const retyped = (old: NamedRestaurant) =>
+      old.id === null && [...wantedNew, ...excludedNew].some((r) => sameNameRetyped(old.name, r.name));
+    const kept = (list: readonly NamedRestaurant[] | undefined) => without(list, touched).filter((r) => !retyped(r));
+    const wanted = [...kept(prefs.wantedRestaurants), ...wantedNew].slice(-LIMITS.namedRestaurants);
+    const excluded = [...kept(prefs.excludedRestaurants), ...excludedNew].slice(-LIMITS.namedRestaurants);
     const next = { ...prefs, wantedRestaurants: wanted, excludedRestaurants: excluded };
     const checked = PersonPreferencesSchema.safeParse(next);
     if (checked.success) prefs = checked.data;
@@ -1311,17 +1351,18 @@ function tellStart(
 /** Asked by code, once, of someone who eats vegetarian or vegan or asked for lighter food (#289). */
 export const QUICK_PLACES_QUESTION =
   " One more thing: would a quick counter place, like a juice bar or a salad-bowl spot, be okay for this meal, or should it be a sit-down restaurant?";
+/** A reply that already asks something: code's own questions wait for a reply that does not. */
+const ASKS_SOMETHING = /[?？]/;
 /** A question in the reply that is already about such places. */
 const ASKS_QUICK_PLACES =
   /\b(?:juice|smoothie|a[cç]a[ií]|salad[- ]bowl|counter[- ](?:service|place|spot)s?|grab[- ]and[- ]go)\b[^.!?]*\?/i;
 
 /**
  * Juice bars and salad counters come into a plan through a vegetarian diet or a wish for lighter
- * food, and whether one is a meal is the person's to say. So they are asked, once, in the reply
- * to the message that made it relevant: after whatever else the reply asks, so it does not cost
- * a message of its own. Not once the assistant's questions are used up. An answer is expected in
- * the next message only (`asking`, then `asked`); no answer means a juice bar is not a meal for
- * them (optimizer.ts).
+ * food, and whether one is a meal is the person's to say. So they are asked, once, in a reply
+ * that asks nothing else: one question per message. Until such a reply comes it stays due. Not
+ * once the assistant's questions are used up. An answer is expected in the next message only
+ * (`asking`, then `asked`); no answer means a juice bar is not a meal for them (optimizer.ts).
  */
 function askQuickPlaces(
   before: MemberState,
@@ -1331,54 +1372,39 @@ function askQuickPlaces(
   if (quickPlacesStatus(state) !== "ask") return turn;
   const asked: MemberState = { ...state, chat: { ...state.chat, quickPlaces: "asking" } };
   if (ASKS_QUICK_PLACES.test(reply)) return { state: asked, reply };
-  if (before.chat.turns >= MAX_ASSISTANT_TURNS) return turn;
+  if (before.chat.turns >= MAX_ASSISTANT_TURNS || ASKS_SOMETHING.test(reply)) return turn;
   return { state: asked, reply: reply + QUICK_PLACES_QUESTION };
 }
 
 /**
- * The question about rides, asked by code of everyone, once (rides.ts). Which part is asked
- * depends on what is known of how they travel. Each version says that the plan names people,
- * because answering it is what puts a name in the plan.
+ * The question about rides, asked by code of everyone, once (rides.ts). It is the least of the
+ * questions, so it comes last, in a message of its own, and is said as something they can skip.
+ * Which part is asked depends on what is known of how they travel. Each version says that the
+ * plan names people, because answering it is what puts a name in the plan.
  */
 const NAMED =
   " The plan shows the group who drives and who rides with whom, and a driver sees where to pick their riders up.";
 export const RIDE_QUESTIONS = {
   /** Nothing known about how they travel. */
-  full: ` One more thing: how are you getting there (walking, biking, driving, transit, Uber or Lyft)? If you're driving, how many people could you take; if not, would you take a ride from someone in the group?${NAMED}`,
-  /** The reply already asks how they travel. */
-  either: ` If you're driving, how many people could you take; if not, would you take a ride from someone in the group?${NAMED}`,
-  driver: ` One more thing: since you're driving, could you give others in the group a ride, and how many?${NAMED}`,
-  rider: ` One more thing: would you take a ride if someone in the group is driving?${NAMED}`,
+  full: ` Last thing, and totally optional: how are you getting there? If you're driving, could you take anyone; if not, would you like a ride from someone in the group?${NAMED}`,
+  driver: ` Last thing, and totally optional: since you're driving, could you give anyone in the group a ride, and how many?${NAMED}`,
+  rider: ` Last thing, and totally optional: would you like a ride if someone in the group is driving?${NAMED}`,
 } as const;
 /**
- * The same question a second time, for someone whose next message did not answer it. Said once,
- * and as something they are free to leave: after it the question is not raised again, and they
- * count as not driving and not wanting a ride.
- */
-export const RIDE_REMINDERS = {
-  full: ` If you don't mind me asking once more, so nobody is left without a way there: how are you getting there, and could you drive others or would you take a ride? It's fine to skip this.${NAMED}`,
-  driver: ` If you don't mind me asking once more: would you have room to give anyone in the group a ride, and for how many? It's fine to skip this.${NAMED}`,
-  rider: ` If you don't mind me asking once more, so nobody is left without a way there: would you take a ride if someone in the group is driving? It's fine to skip this.${NAMED}`,
-  /** The reply already asks how they travel. */
-  either: ` And if you don't mind me asking once more: could you drive others, or would you take a ride from someone in the group? It's fine to skip this.${NAMED}`,
-} as const;
-/**
- * Added to the first ask for someone whose start is not known. Rides are matched by where
- * people start (rides.ts); an area is enough, and it is never shown to the group.
+ * Added to the ask for someone whose start is not known. Rides are matched by where people
+ * start (rides.ts); an area is enough, and it is never shown to the group.
  */
 export const RIDE_START_HINT =
   ' A rough starting area is enough to match rides, like "Stanford campus" or "downtown Palo Alto".';
 /** A question in the reply that is already about giving or getting a ride. */
 const ASKS_RIDE = /\b(?:rides?|carpool\w*|seats?|give \w+ a lift)\b[^.!?]*\?/i;
-/** A question in the reply about how they travel. */
-const ASKS_MODE =
-  /\b(?:walking|driving|biking|transit)\b[^.!?]*\?|\bhow (?:are|will) you (?:be )?get(?:ting)?\b[^.!?]*\?|\bhow you(?:'re| are| will be) getting\b[^.!?]*\?/i;
 
 /**
- * Whether the question, or its one reminder, was added to this reply. Only for a plan whose
- * places are on the map: on the made-up seed places every trip is a fixed number and a ride
- * changes nothing. Not once the assistant's questions are used up. An answer is expected in the
- * next message (`asking`, `reminding`).
+ * Whether the question was added to this reply. Only once nothing else is being asked: not when
+ * the reply already asks something, and not while the counter-place question is still to come.
+ * Only for a plan whose places are on the map: on the made-up seed places every trip is a fixed
+ * number and a ride changes nothing. Not once the assistant's questions are used up. An answer
+ * is expected in the next message (`asking`); without one it is not asked again.
  */
 function askRide(
   before: MemberState,
@@ -1386,38 +1412,18 @@ function askRide(
   pool: readonly Restaurant[],
 ): { state: MemberState; reply: string; asked: boolean } {
   const { state, reply } = turn;
-  const status = rideStatus(state);
-  if ((status !== "ask" && status !== "remind") || !canLocate(pool)) return { ...turn, asked: false };
-  // "Is that 20 minutes, or $20?" is code's own question and needs an answer by itself.
-  if (/minutes of travel, or \$/.test(reply)) return { ...turn, asked: false };
-  const remind = status === "remind";
-  const asking: MemberState = { ...state, chat: { ...state.chat, ride: remind ? "reminding" : "asking" } };
+  if (rideStatus(state) !== "ask" || !canLocate(pool)) return { ...turn, asked: false };
+  const asking: MemberState = { ...state, chat: { ...state.chat, ride: "asking" } };
   // The model asked in its own words. Its question does not say the plan names people; code adds that.
   if (ASKS_RIDE.test(reply))
     return { state: asking, reply: reply.includes(NAMED.trim()) ? reply : reply + NAMED, asked: true };
   if (before.chat.turns >= MAX_ASSISTANT_TURNS) return { ...turn, asked: false };
+  // Everything else first, one question per message.
+  if (ASKS_SOMETHING.test(reply) || quickPlacesStatus(state) === "ask" || missingRequired(state).length)
+    return { ...turn, asked: false };
   const mode = travelModeOf(state);
-  if (remind) {
-    const again =
-      mode === "drive"
-        ? RIDE_REMINDERS.driver
-        : mode
-          ? RIDE_REMINDERS.rider
-          : ASKS_MODE.test(reply)
-            ? RIDE_REMINDERS.either
-            : RIDE_REMINDERS.full;
-    return { state: asking, reply: reply + again, asked: true };
-  }
-  const question =
-    mode === "drive"
-      ? RIDE_QUESTIONS.driver
-      : mode
-        ? RIDE_QUESTIONS.rider
-        : ASKS_MODE.test(reply)
-          ? RIDE_QUESTIONS.either
-          : RIDE_QUESTIONS.full;
-  // Not when the reply already asks where they are coming from.
-  const hint = state.startPoint || ASKS_START.test(reply) ? "" : RIDE_START_HINT;
+  const question = mode === "drive" ? RIDE_QUESTIONS.driver : mode ? RIDE_QUESTIONS.rider : RIDE_QUESTIONS.full;
+  const hint = state.startPoint ? "" : RIDE_START_HINT;
   return { state: asking, reply: reply + question + hint, asked: true };
 }
 
@@ -1464,11 +1470,12 @@ async function modelTurn(
   const applied = applyAssistantOutput(state, output, pool, latest);
   const located = await withStart(applied.state, applied.reply, applied.startText, pool);
   const placed = tellReach(state, tellStart(located, applied.startText !== undefined, pool, plan), pool);
-  // One of code's own questions to a reply: rides first, the counter-place question in a later one.
+  // Code's own questions come after the model's, one per message: the counter-place question,
+  // then, last of all, rides.
   const finished = finishTurn(state, placed.state, placed.reply, applied.asks);
-  const rides = askRide(state, finished, pool);
-  const done = rides.asked ? { state: rides.state, reply: rides.reply } : askQuickPlaces(state, finished);
-  return { ...done, changed: preferencesChanged(state, done.state), source: "llm" };
+  const quick = askQuickPlaces(state, finished);
+  const done = askRide(state, quick, pool);
+  return { state: done.state, reply: done.reply, changed: preferencesChanged(state, done.state), source: "llm" };
 }
 
 /** The variable a rule-based reply asks about, from the old reader's own bookkeeping. */

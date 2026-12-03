@@ -16,16 +16,20 @@ import type { ChatTurn } from "./extract";
 import type { Proposal } from "./evaluate";
 import type { NegotiationResult } from "./negotiate";
 import { getMemory, neverRemembered, rememberEarlier, rememberFrom } from "./memory-store";
-import { myMatches, myTrip } from "./my-matches";
+import { DEFAULT_TRAVEL_MODE } from "./geo";
+import { routeMatrix } from "./routes";
+import { tripFromRoute } from "./trip";
+import type { Trip } from "./trip";
 import { recallQuestion } from "./recall";
 import { withWorkingWebsites } from "./reserve-check";
+import { optionKey } from "./option-votes";
 import type { Rides } from "./rides";
 import { appleMapsRoute, googleMapsRoute, unplacedRiders } from "./route-links";
 import { optimize } from "./optimizer";
-import type { StartTime } from "./optimizer-input";
 import { checkResult, type OptimizerResult } from "./optimizer-handoff";
 import { loadOptimizerInput } from "./optimizer-source";
 import { planDateSchema, todayPacific } from "./plan-date";
+import type { PickedPlace, SeedCause } from "./places";
 import { poolForEvent, summarizePlaces, type PlaceSummary, type PoolSource } from "./pool";
 import { newPoolMeta } from "./pool-extend";
 import { refreshPool } from "./pool-refresh";
@@ -44,6 +48,16 @@ type OptimizerNoPlan = Extract<OptimizerResult, { restaurantId: null }>["reason"
 export class AccessError extends Error {}
 /** Too many requests; the message is safe to show. */
 export class RateLimitError extends AccessError {}
+/** A plan's location gave no places to choose from; the message is safe to show. */
+export class LocationError extends AccessError {}
+
+function unsearchable(where: string, cause: SeedCause): string {
+  if (cause === "not-found")
+    return `We couldn't find "${where}" on the map. Try a neighbourhood and a city, like "Japantown, San Francisco".`;
+  if (cause === "too-few")
+    return `We found too few restaurants near "${where}" that are open on that date. Try a nearby area or another day.`;
+  return "We couldn't look up restaurants just now. Please try again in a minute.";
+}
 
 export type EventSummary = {
   id: string;
@@ -92,6 +106,12 @@ export type StoredResult = Omit<NegotiationResult, "status"> & {
   memberNames: string[];
   places: Record<string, PlaceSummary>;
   decidedAt: number;
+  /**
+   * When the creator last chose one of the options as the plan instead of the optimizer's pick
+   * (`pickOption`). Absent until they do. `decidedAt` stays the time the options were worked out,
+   * which is what "has anyone changed since" is measured against.
+   */
+  pickedAt?: number;
   /**
    * "full": the round log with anonymous counts. "outcome": only the plan (or
    * that there is none) and how many rounds it took; see `forGroupSize`.
@@ -166,7 +186,17 @@ export function forGroupSize(result: StoredResult): StoredResult {
     ...(result.noPlan === "no_candidates" ? { noPlan: result.noPlan } : {}),
     // Named by the people themselves (see `rides`), and only with a plan to ride to.
     ...(kept && result.rides ? { rides: result.rides } : {}),
+    ...(result.pickedAt !== undefined ? { pickedAt: result.pickedAt } : {}),
   };
+}
+
+/**
+ * When the plan as it stands was settled: the creator's choice of an option, or else the run.
+ * A ticket's calendar key and the calendar file's version follow it, so choosing another option
+ * retires the tickets for the old one and updates the event in calendars that have it.
+ */
+export function issuedAt(result: Pick<StoredResult, "decidedAt" | "pickedAt">): number {
+  return result.pickedAt ?? result.decidedAt;
 }
 
 export const TitleSchema = z.string().trim().min(1, "Give your plan a name").max(80, "Name is too long");
@@ -336,6 +366,8 @@ export async function createEvent(
   maxMembers: number = DEFAULT_PLAN_SIZE,
   /** Minutes until the plan works itself out from whoever is done. 0: the creator starts it. */
   decideAfterMinutes: number = 0,
+  /** The suggestion picked for `location` in the form, if one was. places.ts checks its values before use. */
+  picked: PickedPlace | null = null,
 ): Promise<EventSummary> {
   const client = await db();
   const scenario = scenarioFor(ScenarioIdSchema.parse(scenarioId));
@@ -351,7 +383,13 @@ export async function createEvent(
       `You've created ${LIMITS.createPlanPerUser.max} plans today. You can create another ${waitText(quota.retryAfterMs)}.`,
     );
   }
-  const pool = await scenario.resolvePool(where, day);
+  const pool = await scenario.resolvePool(where, day, where ? picked : null);
+  // The seed is made-up places on the Stanford campus. A plan "near Japantown, San Francisco"
+  // that fell back to it was decided by Stanford without a word: refuse it and say why instead.
+  if (pool.source === "seed" && where && pool.cause !== "no-key") {
+    console.info(`Plan not created: no places for its location (${pool.reason})`);
+    throw new LocationError(unsearchable(where, pool.cause));
+  }
   const now = Date.now();
   const restaurants = pool.source === "seed" ? null : pool.restaurants;
   const event: EventSummary = {
@@ -405,6 +443,18 @@ export async function getEventByCode(code: string): Promise<EventSummary | null>
     sql: "SELECT * FROM events WHERE invite_code = ? OR invite_code = ?",
     args: [inviteIndex(clean), legacy ?? inviteIndex(clean)],
   });
+  return rows[0] ? rowToEvent(rows[0] as Record<string, unknown>) : null;
+}
+
+/**
+ * A plan by its id, for the address on a ticket (app/t/[id]/calendar.ics), which must not hold
+ * the invite code: a ticket is a picture that gets passed on. The id is not a way in; every
+ * action that takes one checks membership. Only something shaped like an id is looked up.
+ */
+export async function getEventById(id: string): Promise<EventSummary | null> {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)) return null;
+  const client = await db();
+  const { rows } = await client.execute({ sql: "SELECT * FROM events WHERE id = ?", args: [id] });
   return rows[0] ? rowToEvent(rows[0] as Record<string, unknown>) : null;
 }
 
@@ -717,6 +767,7 @@ async function runState(eventId: string) {
     decided,
     creatorId: String(row.creator_id),
     decideAt: readMeta(row as Record<string, unknown>).decideAt ?? null,
+    maxMembers: readMeta(row as Record<string, unknown>).maxMembers,
     members: statuses.length,
     ready: statuses.filter((st) => st.ready).length,
     changedSince: decided && lastChange > decidedAt,
@@ -737,7 +788,7 @@ export async function planPulse(eventId: string, userId: string): Promise<string
   const client = await db();
   const { rows } = await client.execute({
     sql: `SELECT md5(coalesce(e.result_json, '') || coalesce(e.meta_enc, '') || e.title || coalesce(e.invite_code, '')) AS plan,
-                 (SELECT md5(coalesce(string_agg(m.user_id || ':' || coalesce(m.status_enc, ''), ',' ORDER BY m.user_id), ''))
+                 (SELECT md5(coalesce(string_agg(m.user_id || ':' || coalesce(m.status_enc, '') || ':' || coalesce(m.votes_enc, ''), ',' ORDER BY m.user_id), ''))
                     FROM members m WHERE m.event_id = e.id) AS people,
                  EXISTS (SELECT 1 FROM members m WHERE m.event_id = e.id AND m.user_id = ?) AS mine
           FROM events e WHERE e.id = ?`,
@@ -746,6 +797,40 @@ export async function planPulse(eventId: string, userId: string): Promise<string
   const row = rows[0];
   if (!row || !(row.mine === true || row.mine === "t" || row.mine === 1)) return null;
   return `${String(row.plan)}.${String(row.people)}`;
+}
+
+export const NOT_AN_OPTION = "That place is no longer one of the options";
+
+/**
+ * The creator makes one of the options on the list the plan (PlanOptions.tsx: "Go with this"),
+ * for instance the one the group liked most. Every option on the list works for the same number
+ * of people (optimizer.ts keeps only those), so the plan's status stays as it is. Who rides with
+ * whom is worked out again for the new place. The options, their order and everyone's likes are
+ * left as they are; running the plan again replaces the choice with the optimizer's.
+ */
+export async function pickOption(eventId: string, creatorId: string, key: string): Promise<StoredResult> {
+  await requireCreator(eventId, creatorId, "choose where the group goes");
+  const client = await db();
+  const { rows } = await client.execute({ sql: "SELECT result_json FROM events WHERE id = ?", args: [eventId] });
+  const raw = rows[0]?.result_json;
+  if (!raw) throw new AccessError(NOT_AN_OPTION);
+  const stored = upgradeResult(JSON.parse(decryptOrPlain(String(raw), scope.plan(eventId, "result"))));
+  const option = stored.status === "no_deal" ? undefined : stored.options?.find((o) => optionKey(o.proposal) === key);
+  if (!option) throw new AccessError(NOT_AN_OPTION);
+  let rides = stored.rides;
+  if (stored.rides) {
+    const { places } = await poolForEvent(eventId);
+    const place = places.find((p) => p.id === option.proposal.restaurantId);
+    rides = (await loadOptimizerInput(eventId)).rides(place?.location ?? null);
+  }
+  const result: StoredResult = { ...stored, proposal: option.proposal, pickedAt: Date.now() };
+  if (rides) result.rides = rides;
+  else delete result.rides;
+  await client.execute({
+    sql: "UPDATE events SET result_json = ? WHERE id = ?",
+    args: [encryptJson(result, scope.plan(eventId, "result")), eventId],
+  });
+  return forGroupSize(result);
 }
 
 /** Whether pressing "Re-run" would do anything: only once someone has changed an answer or joined. */
@@ -868,17 +953,22 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
 }
 
 /**
- * Works the first plan out by itself once the plan's time is up, from whoever is done by then.
+ * Works the first plan out by itself, in two cases: the plan's time is up, and it is made from
+ * whoever is done by then; or the plan is full and everyone in it is done, so there is nobody
+ * left to wait for.
  *
- * A plan made with no time never runs here: its creator presses the button. Nothing runs before
- * two people are done, so a plan whose time passed with one person waits for the second. It never
- * re-runs a plan that already has a result. Returns whether this call ran it.
+ * Otherwise its creator presses the button: a plan with room left may still be joined. Nothing
+ * runs before two people are done, so a plan whose time passed with one person waits for the
+ * second. It never re-runs a plan that already has a result. Returns whether this call ran it.
  */
 export async function negotiateWhenDue(eventId: string, userId: string, now = Date.now()): Promise<boolean> {
   await requireMember(eventId, userId);
   const state = await runState(eventId);
-  if (state.decided || state.decideAt === null || now < state.decideAt || state.ready < 2) return false;
-  // Several open pages notice the time at once. Counting is one atomic statement, so exactly one
+  if (state.decided || state.ready < 2) return false;
+  const timeUp = state.decideAt !== null && now >= state.decideAt;
+  const fullAndDone = state.members >= state.maxMembers && state.ready === state.members;
+  if (!timeUp && !fullAndDone) return false;
+  // Several open pages notice it at once. Counting is one atomic statement, so exactly one
   // of them takes the claim and runs; the others show the plan when it lands.
   const claim = rateKey.autoNegotiate(eventId);
   if (!(await hit(claim, LIMITS.autoNegotiate)).allowed) return false;
@@ -897,20 +987,36 @@ export async function negotiateWhenDue(eventId: string, userId: string, now = Da
 }
 
 /**
- * What the viewer asked for that the plan gives them, for the one line on the plan only they see.
- * Their own preferences and the place's public facts; nothing about anyone else, and not stored.
+ * How long, and how far, the viewer's own trip is to each place on the plan's list, by place id:
+ * for the plan's "Time to get there" and the list of options. Google's own figures (routes.ts),
+ * from their start point (or the plan's location when they gave none) by their way of travelling
+ * (by car when they did not say). Their own preferences and start point go to Google as a point
+ * on the map and nothing else; nothing about anyone else, and nothing is stored with the plan.
+ * A place Google gives no route to, or a lookup that cannot be made, is left out: no estimate is
+ * shown in place of Google's figure.
  */
-export async function myPlanMatches(
-  eventId: string,
-  userId: string,
-  proposal: { restaurantId: string; slot: string },
-): Promise<string[]> {
+export async function myPlanTrips(eventId: string, userId: string, placeIds: string[]): Promise<Record<string, Trip>> {
   const { constraints } = await loadConstraints(eventId, userId); // also checks membership
   const { places, center } = await poolForEvent(eventId);
-  const place = places.find((p) => p.id === proposal.restaurantId);
-  if (!place) return [];
-  const trip = myTrip(constraints.prefs, constraints.startPoint, place, center);
-  return [...myMatches(constraints.prefs, place, proposal.slot as StartTime), ...(trip ? [trip] : [])];
+  const from = constraints.startPoint ?? center;
+  const located = placeIds.flatMap((id) => {
+    const place = places.find((p) => p.id === id);
+    return place?.location ? [{ id, at: place.location }] : [];
+  });
+  if (!from || located.length === 0) return {};
+  const mode = constraints.prefs.travel?.mode ?? DEFAULT_TRAVEL_MODE;
+  const legs = await routeMatrix(
+    userId,
+    { lat: from.lat, lng: from.lng },
+    located.map((p) => p.at),
+    mode,
+  );
+  const out: Record<string, Trip> = {};
+  located.forEach((p, i) => {
+    const leg = legs?.[i];
+    if (leg) out[p.id] = tripFromRoute(leg, mode);
+  });
+  return out;
 }
 
 /**

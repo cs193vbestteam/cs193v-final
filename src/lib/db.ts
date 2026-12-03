@@ -2,10 +2,14 @@
  * Postgres database access.
  *
  * - Production: a real Postgres server (Neon, Supabase, Vercel Postgres...) via `pg`,
- *   when DATABASE_URL starts with postgres:// or postgresql://.
+ *   when DATABASE_URL starts with postgres:// or postgresql://. Always over verified TLS,
+ *   unless the server is on this machine.
  * - Local dev and tests: PGlite, a real Postgres compiled to WebAssembly that runs
  *   inside Node. No server to install. Data is kept in ./.pglite, or in memory
  *   when DATABASE_URL is ":memory:".
+ *
+ * A deployment never falls back to PGlite: see `resolveDatabase`, which also runs once at
+ * startup (src/instrumentation.ts) so a bad setting stops the server instead of the first request.
  *
  * Both run the exact same SQL. Queries use `?` placeholders, which are
  * translated to Postgres's `$1, $2, ...` before running.
@@ -89,6 +93,9 @@ ALTER TABLE members ADD COLUMN IF NOT EXISTS changed_at BIGINT;
 -- The four columns above, encrypted together per member (member-status.ts). New rows write
 -- ready = 0, joined_at = 0 and NULL times, so only status_enc says who did what when.
 ALTER TABLE members ADD COLUMN IF NOT EXISTS status_enc TEXT;
+-- The member's up and down votes on the plan's options (votes.ts), encrypted with their own key.
+-- NULL until they vote. Only counts are ever shown, never who voted which way.
+ALTER TABLE members ADD COLUMN IF NOT EXISTS votes_enc TEXT;
 
 CREATE INDEX IF NOT EXISTS members_by_user ON members (user_id);
 
@@ -155,6 +162,102 @@ export function isPostgresUrl(url: string | undefined): boolean {
   return !!url && /^postgres(ql)?:\/\//i.test(url);
 }
 
+type Env = Record<string, string | undefined>;
+
+export type DatabaseChoice = { kind: "postgres"; url: string } | { kind: "pglite"; inMemory: boolean };
+
+const MEMORY_URLS = new Set([":memory:", "memory://"]);
+
+/** A Vercel deployment (production or preview), as opposed to `vercel dev` or anywhere else. */
+function isVercelDeployment(env: Env): boolean {
+  return env.VERCEL_ENV === "production" || env.VERCEL_ENV === "preview";
+}
+
+/**
+ * Which database DATABASE_URL asks for, refusing any setting that would put real data somewhere
+ * it should not go. Throws with a message that names the problem but never echoes the URL, which
+ * holds the password.
+ *
+ * - On a Vercel deployment (production or preview, each with its own Neon database) only a
+ *   Postgres URL is accepted. `NODE_ENV` alone can't tell a deployment apart: `next start` also
+ *   sets it, and the end-to-end tests run that way on purpose with an in-memory database.
+ * - Under `NODE_ENV=production` anywhere else, DATABASE_URL has to be set, so a host that forgot
+ *   it does not quietly write user data to a ./.pglite folder. ":memory:" is allowed there.
+ * - Anywhere, a value that is neither a Postgres URL nor ":memory:" is a typo, not a request for
+ *   the local folder, and is refused. Unset or empty means local development: ./.pglite.
+ */
+export function resolveDatabase(env: Env = process.env): DatabaseChoice {
+  const url = env.DATABASE_URL?.trim() || undefined;
+  if (url && isPostgresUrl(url)) return { kind: "postgres", url: securePostgresUrl(url) };
+  if (isVercelDeployment(env)) {
+    throw new Error(
+      `DATABASE_URL ${url ? "is not a postgres:// or postgresql:// URL" : "is not set"} for this ` +
+        `Vercel ${env.VERCEL_ENV} deployment. Set it to the Neon connection string in the project's ` +
+        "environment variables and redeploy. The app will not fall back to a local database here.",
+    );
+  }
+  if (url && !MEMORY_URLS.has(url)) {
+    throw new Error(
+      'DATABASE_URL must be a postgres:// or postgresql:// URL, ":memory:", or empty for a local ' +
+        "PGlite database in ./.pglite. The value set is none of these.",
+    );
+  }
+  if (!url && env.NODE_ENV === "production") {
+    throw new Error(
+      'DATABASE_URL is not set in production. Set it to a postgres:// URL, or to ":memory:" for ' +
+        "a throwaway database (tests). The app will not fall back to a local ./.pglite folder.",
+    );
+  }
+  return { kind: "pglite", inMemory: !!url };
+}
+
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
+// Modes that allow an unencrypted or unverified connection.
+const INSECURE_SSLMODES = new Set(["disable", "allow", "prefer", "no-verify"]);
+
+/**
+ * The URL to hand to `pg`, with TLS required and the server's certificate checked against its
+ * host name (`sslmode=verify-full`) whatever the URL said, because `pg` lets the URL's own
+ * settings win over any `ssl` option given in code.
+ *
+ * A URL that asks for a weaker mode (`disable`, `prefer`...) is refused rather than upgraded, so
+ * the mistake gets seen. `require` and `verify-ca` are upgraded: `pg` 8 already treats them as
+ * `verify-full` but warns that `pg` 9 will not. A server on this machine (the tests' socket
+ * server, a local Postgres) is left as it is.
+ */
+export function securePostgresUrl(url: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    // Not the parser's own error: it carries the input, password included, into the logs.
+    throw new Error("DATABASE_URL is not a valid URL.");
+  }
+  // A Unix socket (`?host=/var/run/postgresql`) or a loopback host never leaves the machine.
+  const socketHost = parsed.searchParams.get("host");
+  if (LOOPBACK_HOSTS.has(parsed.hostname.toLowerCase()) || socketHost?.startsWith("/")) return url;
+  const mode = parsed.searchParams.get("sslmode")?.toLowerCase();
+  if (mode && INSECURE_SSLMODES.has(mode)) {
+    throw new Error(
+      `DATABASE_URL asks for sslmode=${mode}, which allows an unencrypted or unverified connection. ` +
+        "Use sslmode=verify-full.",
+    );
+  }
+  if (parsed.searchParams.get("ssl")?.toLowerCase() === "false") {
+    throw new Error("DATABASE_URL turns TLS off (ssl=false). Remove it and use sslmode=verify-full.");
+  }
+  // With `uselibpqcompat`, pg would read the mode with libpq's weaker meaning.
+  parsed.searchParams.delete("uselibpqcompat");
+  parsed.searchParams.delete("ssl");
+  parsed.searchParams.set("sslmode", "verify-full");
+  return parsed.toString();
+}
+
+/** Checks the database settings without connecting: for startup, so a bad one fails the deploy loudly. */
+export function checkDatabaseConfig(env: Env = process.env): void {
+  resolveDatabase(env);
+}
+
 async function connectPostgres(url: string): Promise<Backend> {
   const { Pool } = await import("pg");
   // Serverless functions each hold a few connections; keep the pool small.
@@ -171,9 +274,8 @@ async function connectPostgres(url: string): Promise<Backend> {
   };
 }
 
-async function connectPglite(url: string | undefined): Promise<Backend> {
+async function connectPglite(inMemory: boolean): Promise<Backend> {
   const { PGlite } = await import("@electric-sql/pglite");
-  const inMemory = url === ":memory:" || url === "memory://";
   const pg = inMemory ? new PGlite() : new PGlite(process.env.PGLITE_DIR || ".pglite");
   return {
     async query(sql, args) {
@@ -209,9 +311,10 @@ const shared = globalThis as typeof globalThis & { __settleBackend?: Promise<Bac
 
 function getBackend(): Promise<Backend> {
   if (!shared.__settleBackend) {
-    const url = process.env.DATABASE_URL;
     const backend = (shared.__settleBackend = (async () => {
-      const b = isPostgresUrl(url) ? await connectPostgres(url!) : await connectPglite(url);
+      // Checked again here, not only at startup: scripts and tests open the database without Next.
+      const choice = resolveDatabase();
+      const b = choice.kind === "postgres" ? await connectPostgres(choice.url) : await connectPglite(choice.inMemory);
       await createSchema(b);
       return b;
     })());

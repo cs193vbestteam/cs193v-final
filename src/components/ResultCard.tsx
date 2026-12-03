@@ -1,8 +1,10 @@
 import type { Dim, Proposal } from "@/lib/evaluate";
 import { InfoTip } from "./InfoTip";
-import { PlanOptions, type OptionTile } from "./PlanOptions";
+import { PlanPhoto } from "./PlanPhoto";
+import { PlanOptions, type OptionTile, type Voting } from "./PlanOptions";
 import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
+import { optionKey } from "@/lib/option-votes";
 import { formatWhen } from "@/lib/plan-date";
 import { getRestaurant } from "@/lib/restaurants";
 import { reserveInfo, telLink } from "@/lib/reserve";
@@ -11,6 +13,7 @@ import { describeRides } from "@/lib/rides";
 import { ActionWindow, WindowLink } from "./ActionWindow";
 import { ReserveLinks, TO_RESERVE } from "./ReserveLinks";
 import { directionsUrl } from "@/lib/share";
+import { tripTime, type Trip } from "@/lib/trip";
 
 export const DIM_LABEL: Record<Dim, string> = {
   time: "timing",
@@ -32,11 +35,12 @@ export function ResultCard({
   result,
   date,
   stale = null,
-  mine = [],
+  trips = {},
   route = null,
   lateJoiner = false,
   actions,
   rerun,
+  voting,
 }: {
   result: StoredResult;
   date?: string | null;
@@ -47,10 +51,11 @@ export function ResultCard({
    */
   stale?: "changed" | "joined" | null;
   /**
-   * What this viewer asked for that the plan gives them, worked out for them alone on the server
-   * (my-matches.ts). It is not part of the group's result and nobody else is sent it.
+   * This viewer's own trip to each place on the list, by place id: how long and about how far,
+   * from where they start by how they travel, from Google (routes.ts). Worked out for them alone on the
+   * server; each person sees their own and nobody else is sent it.
    */
-  mine?: string[];
+  trips?: Record<string, Trip>;
   /**
    * For the driver of a car only: their own route in Apple Maps and Google Maps, with where each
    * rider starts (route-links.ts). Worked out for them alone on the server; nobody else is sent it.
@@ -62,6 +67,8 @@ export function ResultCard({
   actions?: React.ReactNode;
   /** Running it again comes last: it is the one thing here most people never need. */
   rerun?: React.ReactNode;
+  /** Members vote the options up or down (votes.ts). Left out, the list has no vote buttons. */
+  voting?: Voting;
 }) {
   const when = (slot: string) => formatWhen(date, slot);
   const rideLines = result.rides ? describeRides(result.rides) : [];
@@ -120,12 +127,13 @@ export function ResultCard({
         if (!p) return [];
         return [
           {
-            key: `${o.proposal.restaurantId}-${o.proposal.slot}`,
+            key: optionKey(o.proposal),
             name: p.name,
-            when: when(o.proposal.slot),
+            ...(o.proposal.slot !== result.proposal!.slot ? { when: when(o.proposal.slot) } : {}),
             cuisine: kindOf(p),
             pricePerPerson: p.pricePerPerson,
-            ...(p.travelMin !== undefined ? { travelMin: p.travelMin } : {}),
+            ...(trips[o.proposal.restaurantId] ? { trip: trips[o.proposal.restaurantId] } : {}),
+            ...(p.photos?.length ? { photos: p.photos } : {}),
             ...(p.rating !== undefined ? { rating: p.rating, ratingCount: p.ratingCount } : {}),
             ...(p.address ? { address: p.address } : {}),
             ...(p.mapsUrl ? { mapsUrl: p.mapsUrl } : {}),
@@ -166,18 +174,17 @@ export function ResultCard({
         google: googleMapsRoute({ origin: null, stops: [] }, destination),
       }
     : null;
-  const said = showPlan && "offers" in r ? (r.offers ?? []) : [];
-  // The first one starts the line, so it starts with a capital.
-  const offers = said.map((o, i) => (i === 0 ? o.charAt(0).toUpperCase() + o.slice(1) : o));
-
   const facts = (() => {
     if (!showPlan) return [];
     const [day, time] = when(result.proposal!.slot).split(" · ");
+    // The viewer's own trip, as Google gives it; without Google's figure there is no estimate in its place.
+    const mine = trips[result.proposal!.restaurantId];
+    const there = mine ? tripTime(mine) : null;
     return [
       { label: time ? "Date" : "Time", value: day },
       ...(time ? [{ label: "Time", value: time }] : []),
+      ...(there ? [{ label: "Time to get there", value: there }] : []),
       { label: "Cost", value: `~$${r.pricePerPerson}/person` },
-      ...(r.travelMin !== undefined ? [{ label: "Travel", value: `${r.travelMin} min away` }] : []),
       { label: "Kind", value: kindOf(r) },
     ];
   })();
@@ -190,12 +197,12 @@ export function ResultCard({
             <span aria-hidden className="plan-hero-dot" />
             {headline}
             {stale && (
-              // Why it is only the best so far, for whoever wants to know; the person who joined is told it is them.
+              // Why it is only the best so far, for whoever wants to know; the person it leaves out is told it is them.
               <InfoTip label="Why this may change">
                 {stale === "joined"
                   ? lateJoiner
-                    ? "You joined after this was decided, so it does not count you yet. Tell your assistant what works for you; it is run again once everyone is done."
-                    : "Someone joined after this was decided, so it does not count them yet. Re-run it once everyone is done."
+                    ? "This was settled before you were done, so it does not count you yet. Finish with your assistant; it is run again once everyone is done."
+                    : "Not everyone was done when this was settled, so it does not count them yet. Re-run it once everyone is done."
                   : "Someone's answers have changed since this was decided, so it may no longer fit. Re-run it once everyone is done."}
               </InfoTip>
             )}
@@ -231,12 +238,6 @@ export function ResultCard({
                 )}
               </p>
             )}
-            {offers.length > 0 && (
-              // What the place itself offers, from Google: the same line for everyone in the group.
-              <p className="mt-4 max-w-2xl text-sm text-ink-2" data-testid="place-offers">
-                {offers.join(" · ")}
-              </p>
-            )}
             {/* Booking is the Reserve button beside the plan; a place that takes no reservations also says so here. */}
             {reserve?.status === "walk_in" && !stale && <ReserveLinks info={reserve} className="mt-3 max-w-2xl" />}
             {rideLines.length > 0 && !stale && (
@@ -250,12 +251,6 @@ export function ResultCard({
                   ))}
                 </ul>
               </div>
-            )}
-            {mine.length > 0 && !stale && (
-              <p className="mt-2 max-w-2xl text-sm text-ink-2" data-testid="for-you">
-                <span className="font-medium">For you:</span> {mine.join(" · ")}.{" "}
-                <span className="text-ink-3">Only you see this line.</span>
-              </p>
             )}
             {result.status === "partial" && (
               <p className="mt-4 max-w-2xl text-sm text-ink-2">
@@ -294,6 +289,11 @@ export function ResultCard({
           </p>
         )}
       </div>
+
+      {/* A photo of the place, above the buttons: its own short row on a narrow screen, the top of their column on a wide one. */}
+      {showPlan && "photos" in r && r.photos?.[0] && (
+        <PlanPhoto photo={r.photos[0]} {...("mapsUrl" in r && r.mapsUrl ? { placeUrl: r.mapsUrl } : {})} />
+      )}
 
       {/* What to do with the plan: one filled button, the rest outlined. */}
       <div className="plan-hero-actions">
@@ -380,131 +380,116 @@ export function ResultCard({
             )}
           </ActionWindow>
         )}
-        <PlanOptions tiles={tiles} />
+        <PlanOptions tiles={tiles} voting={voting} planKey={result.proposal ? optionKey(result.proposal) : undefined} />
         {rerun && <div className="mt-3">{rerun}</div>}
       </div>
 
-      <div className="plan-hero-how">
-        {byOptimizer ? (
-          <details className="group text-xs text-ink-2">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[0.75rem] uppercase tracking-wider text-ink-3 marker:hidden [&::-webkit-details-marker]:hidden">
-              <span>
-                How it was decided: {(result.optionsScored ?? 0).toLocaleString("en-US")} options, {result.participants}{" "}
-                people
-              </span>
-              <span aria-hidden className="transition-transform duration-300 group-open:rotate-180">
-                ↓
-              </span>
-            </summary>
-            <p className="mt-2 max-w-3xl text-ink-3">
-              Every place and start time was scored by code against what each person told their own assistant. The plan
-              is the one that leaves out the fewest people, and among those the one that suits the group best.
-              Nobody&apos;s answers or scores are shown, here or to anyone in the group
-              {outcomeOnly ? "." : "; the only number about people is how many can come."}
-            </p>
-          </details>
-        ) : outcomeOnly ? (
-          <div className="text-xs text-ink-2">
-            <p className="font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
-              {roundCount} round{roundCount === 1 ? "" : "s"}, {result.participants} people
-            </p>
-            <p className="mt-2 text-ink-3">
-              With {result.participants === 2 ? "two" : "so few"} people, how the assistants got here stays hidden: any
-              count would be one person&apos;s answer.
-            </p>
-          </div>
-        ) : (
-          <details className="group text-xs text-ink-2">
-            <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[0.75rem] uppercase tracking-wider text-ink-3 marker:hidden [&::-webkit-details-marker]:hidden">
-              <span>
-                How they decided: {result.rounds.length} round{result.rounds.length === 1 ? "" : "s"}, {tried} options,{" "}
-                {result.participants} people
-              </span>
-              <span aria-hidden className="transition-transform duration-300 group-open:rotate-180">
-                ↓
-              </span>
-            </summary>
+      {/* The optimizer's plans say nothing about how they were reached: the plan is the whole answer. */}
+      {!byOptimizer && (
+        <div className="plan-hero-how">
+          {outcomeOnly ? (
+            <div className="text-xs text-ink-2">
+              <p className="font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
+                {roundCount} round{roundCount === 1 ? "" : "s"}, {result.participants} people
+              </p>
+              <p className="mt-2 text-ink-3">
+                With {result.participants === 2 ? "two" : "so few"} people, how the assistants got here stays hidden:
+                any count would be one person&apos;s answer.
+              </p>
+            </div>
+          ) : (
+            <details className="group text-xs text-ink-2">
+              <summary className="flex cursor-pointer list-none items-center justify-between gap-2 font-mono text-[0.75rem] uppercase tracking-wider text-ink-3 marker:hidden [&::-webkit-details-marker]:hidden">
+                <span>
+                  How they decided: {result.rounds.length} round{result.rounds.length === 1 ? "" : "s"}, {tried}{" "}
+                  options, {result.participants} people
+                </span>
+                <span aria-hidden className="transition-transform duration-300 group-open:rotate-180">
+                  ↓
+                </span>
+              </summary>
 
-            <ol className="mt-3 space-y-3">
-              {result.rounds.map((round) => (
-                <li key={round.round}>
-                  <div className="flex items-baseline justify-between font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
-                    <span>Round {round.round}</span>
-                    {round.level > 0 && <span className="text-amber-ink">concession step {round.level}</span>}
+              <ol className="mt-3 space-y-3">
+                {result.rounds.map((round) => (
+                  <li key={round.round}>
+                    <div className="flex items-baseline justify-between font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
+                      <span>Round {round.round}</span>
+                      {round.level > 0 && <span className="text-amber-ink">concession step {round.level}</span>}
+                    </div>
+                    <ul className="mt-1.5 space-y-1.5">
+                      {round.proposals.map((p) => {
+                        const name = place(p.proposal.restaurantId)?.name ?? "?";
+                        const why = describeDims(p.tally);
+                        return (
+                          <li
+                            key={`${p.proposal.restaurantId}-${p.proposal.slot}`}
+                            className="grid grid-cols-[1fr_4rem] items-center gap-3"
+                          >
+                            <span className="truncate" title={why || undefined}>
+                              {p.retried && (
+                                <span className="text-amber-ink" title="asked again after a concession step">
+                                  ↺{" "}
+                                </span>
+                              )}
+                              <span className="text-ink">{name}</span>
+                              <span className="text-ink-3"> · {when(p.proposal.slot)}</span>
+                              {why && <span className="text-ink-3"> · {why}</span>}
+                            </span>
+                            <TallyBar tally={p.tally} people={result.participants} />
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </li>
+                ))}
+              </ol>
+
+              {result.finalists?.length > 0 && (
+                <div className="mt-4">
+                  <div className="font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
+                    Final pick · group score relative to the pick
                   </div>
-                  <ul className="mt-1.5 space-y-1.5">
-                    {round.proposals.map((p) => {
-                      const name = place(p.proposal.restaurantId)?.name ?? "?";
-                      const why = describeDims(p.tally);
+                  <ul className="mt-1.5 space-y-1">
+                    {result.finalists.map((f) => {
+                      const chosen =
+                        result.proposal &&
+                        f.proposal.restaurantId === result.proposal.restaurantId &&
+                        f.proposal.slot === result.proposal.slot;
                       return (
                         <li
-                          key={`${p.proposal.restaurantId}-${p.proposal.slot}`}
-                          className="grid grid-cols-[1fr_4rem] items-center gap-3"
+                          key={`${f.proposal.restaurantId}-${f.proposal.slot}`}
+                          className="flex items-center justify-between gap-3"
                         >
-                          <span className="truncate" title={why || undefined}>
-                            {p.retried && (
-                              <span className="text-amber-ink" title="asked again after a concession step">
-                                ↺{" "}
-                              </span>
-                            )}
-                            <span className="text-ink">{name}</span>
-                            <span className="text-ink-3"> · {when(p.proposal.slot)}</span>
-                            {why && <span className="text-ink-3"> · {why}</span>}
+                          <span className={chosen ? "text-ink" : "text-ink-2"}>
+                            {chosen ? "★ " : ""}
+                            {place(f.proposal.restaurantId)?.name ?? "?"} · {when(f.proposal.slot)}
                           </span>
-                          <TallyBar tally={p.tally} people={result.participants} />
+                          <span className="flex items-center gap-2 font-mono text-[0.75rem] text-ink-3">
+                            <span
+                              className="text-ink"
+                              aria-label={`${Math.round(f.relative * 100)}% of the pick's score`}
+                            >
+                              {chosen ? "pick" : `×${f.relative.toFixed(2)}`}
+                            </span>
+                          </span>
                         </li>
                       );
                     })}
                   </ul>
-                </li>
-              ))}
-            </ol>
-
-            {result.finalists?.length > 0 && (
-              <div className="mt-4">
-                <div className="font-mono text-[0.75rem] uppercase tracking-wider text-ink-3">
-                  Final pick · group score relative to the pick
                 </div>
-                <ul className="mt-1.5 space-y-1">
-                  {result.finalists.map((f) => {
-                    const chosen =
-                      result.proposal &&
-                      f.proposal.restaurantId === result.proposal.restaurantId &&
-                      f.proposal.slot === result.proposal.slot;
-                    return (
-                      <li
-                        key={`${f.proposal.restaurantId}-${f.proposal.slot}`}
-                        className="flex items-center justify-between gap-3"
-                      >
-                        <span className={chosen ? "text-ink" : "text-ink-2"}>
-                          {chosen ? "★ " : ""}
-                          {place(f.proposal.restaurantId)?.name ?? "?"} · {when(f.proposal.slot)}
-                        </span>
-                        <span className="flex items-center gap-2 font-mono text-[0.75rem] text-ink-3">
-                          <span
-                            className="text-ink"
-                            aria-label={`${Math.round(f.relative * 100)}% of the pick's score`}
-                          >
-                            {chosen ? "pick" : `×${f.relative.toFixed(2)}`}
-                          </span>
-                        </span>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </div>
-            )}
+              )}
 
-            <p className="mt-3 text-ink-3">
-              Only anonymous counts and dimension names are shown. For the final pick each assistant scores the
-              finalists from 1 to 5 and sends the scores masked, so only how the finalists compare for the whole group
-              can be read, never anyone&apos;s score.
-              {typeof result.leakedDims === "number" &&
-                ` The mediator saw ${result.leakedDims} dimension name${result.leakedDims === 1 ? "" : "s"} in total, and no numbers.`}
-            </p>
-          </details>
-        )}
-      </div>
+              <p className="mt-3 text-ink-3">
+                Only anonymous counts and dimension names are shown. For the final pick each assistant scores the
+                finalists from 1 to 5 and sends the scores masked, so only how the finalists compare for the whole group
+                can be read, never anyone&apos;s score.
+                {typeof result.leakedDims === "number" &&
+                  ` The mediator saw ${result.leakedDims} dimension name${result.leakedDims === 1 ? "" : "s"} in total, and no numbers.`}
+              </p>
+            </details>
+          )}
+        </div>
+      )}
     </div>
   );
 }

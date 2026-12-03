@@ -3,7 +3,7 @@ import { isMealCandidate, stylesOf } from "./cuisine-table";
 import { travelMinutes, type LatLng } from "./geo";
 import { weeklyHoursFromGoogle } from "./opening-hours";
 import type { Feature } from "./optimizer-input";
-import { hasLegacyCuisine, type Place, type Restaurant } from "./restaurants";
+import { hasLegacyCuisine, type Place, type PlacePhoto, type Restaurant } from "./restaurants";
 
 export { KM_PER_MIN, haversineKm, type LatLng } from "./geo";
 
@@ -58,6 +58,8 @@ export type PlaceResult = {
   /** The place's own website and phone number, for booking a table (reserve.ts). */
   websiteUri?: string;
   nationalPhoneNumber?: string;
+  /** Google's photos of the place, best first, each with who took it. */
+  photos?: { name?: string; googleMapsUri?: string; authorAttributions?: { displayName?: string }[] }[];
   regularOpeningHours?: {
     periods?: {
       open: { day: number; hour: number; minute?: number };
@@ -100,7 +102,36 @@ export const PLACE_FIELDS = [
   // The same tier as the rating and hours: how to reach the place to book a table.
   "places.websiteUri",
   "places.nationalPhoneNumber",
+  // A lower tier than the rating: only the photos' names come back, and an image is fetched (and
+  // billed) only when someone opens the list of options (place-photo/route.ts).
+  "places.photos",
 ].join(",");
+
+/** How many photos of each place are kept: enough to get a feel for it, few enough to stay cheap. */
+export const MAX_PHOTOS = 3;
+/** A photo's resource name as Google gives it; anything else is not passed on. */
+export const PHOTO_NAME = /^places\/[A-Za-z0-9_-]{10,300}\/photos\/[A-Za-z0-9_-]{10,1000}$/;
+
+/** Where a photo's own page on Google Maps may be: Google's addresses only, since it becomes a link. */
+const PHOTO_SOURCE = /^https:\/\/(www\.google\.com\/maps|maps\.google\.com|maps\.app\.goo\.gl)\/[^\s"<>]{1,1500}$/;
+
+/**
+ * The first few photos of a place, with who took each one (a short plain name or nothing) and the
+ * photo's own page on Google Maps, which Google asks to be reachable from wherever it is shown.
+ */
+export function photosOf(p: PlaceResult): PlacePhoto[] {
+  const out: PlacePhoto[] = [];
+  for (const photo of p.photos ?? []) {
+    if (!photo.name || !PHOTO_NAME.test(photo.name)) continue;
+    // Typed by whoever posted it, so it is cleaned like a place's name.
+    const raw = photo.authorAttributions?.[0]?.displayName;
+    const by = raw?.trim() ? cleanPlaceName(raw) : null;
+    const source = photo.googleMapsUri && PHOTO_SOURCE.test(photo.googleMapsUri) ? photo.googleMapsUri : null;
+    out.push({ name: photo.name, ...(by ? { by } : {}), ...(source ? { source } : {}) });
+    if (out.length === MAX_PHOTOS) break;
+  }
+  return out;
+}
 
 /** A place rated below this, by at least MIN_REVIEWS people, is left out of the pool. */
 export const MIN_RATING = 3.5;
@@ -256,6 +287,7 @@ export function toPlace(p: PlaceResult, center: LatLng): Place | null {
   const location = { lat: p.location.latitude, lng: p.location.longitude };
   const joined = types.join(" ") + " " + name.toLowerCase();
   const hours = weeklyHoursFromGoogle(p.regularOpeningHours?.periods);
+  const photos = photosOf(p);
   return {
     id: p.id,
     name,
@@ -284,6 +316,7 @@ export function toPlace(p: PlaceResult, center: LatLng): Place | null {
     ...(p.nationalPhoneNumber && /^[\d\s()+.-]{7,24}$/.test(p.nationalPhoneNumber.trim())
       ? { phone: p.nationalPhoneNumber.trim() }
       : {}),
+    ...(photos.length ? { photos } : {}),
   };
 }
 
@@ -313,6 +346,20 @@ export function toPool(results: PlaceResult[], center: LatLng): Restaurant[] {
 
 type Fetcher = typeof fetch;
 
+/**
+ * Google's own explanation of a refused call ("API key not valid…", "Invalid JSON payload…"),
+ * for the server log. It never contains the key. Empty when the body says nothing usable.
+ */
+async function googleReason(res: Response): Promise<string> {
+  try {
+    const body = (await res.json()) as { error?: { status?: string; message?: string } };
+    const why = [body.error?.status, body.error?.message].filter(Boolean).join(": ");
+    return why ? ` (${why.slice(0, 200)})` : "";
+  } catch {
+    return "";
+  }
+}
+
 async function postPlaces<T>(
   path: string,
   body: unknown,
@@ -326,7 +373,7 @@ async function postPlaces<T>(
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(10_000),
   });
-  if (!res.ok) throw new Error(`Places ${path} ${res.status}`);
+  if (!res.ok) throw new Error(`Places ${path} ${res.status}${await googleReason(res)}`);
   return (await res.json()) as T;
 }
 
@@ -384,6 +431,84 @@ export async function geocode(
   const found = (data.places ?? []).filter((p) => p.location);
   const pick = near ? found[0] : (found.find((p) => (p.types ?? []).some((t) => AREA_TYPES.has(t))) ?? found[0]);
   return pick?.location ? { lat: pick.location.latitude, lng: pick.location.longitude } : null;
+}
+
+/** One of Google's suggestions for what someone is typing as a plan's location. */
+export type LocationSuggestion = {
+  placeId: string;
+  /** The whole suggestion, as the field should read once it is picked: "Japantown, San Francisco, CA, USA". */
+  label: string;
+  /** Its first part, "Japantown", and the rest, "San Francisco, CA, USA", for showing them apart. */
+  main: string;
+  secondary: string;
+};
+
+/** A suggestion the person picked for a plan's location, and the autocomplete session it came from. */
+export type PickedPlace = { placeId: string; sessionToken?: string };
+
+/** An autocomplete session token: URL-safe, at most 36 characters, as Google asks. */
+export const SESSION_TOKEN = /^[A-Za-z0-9_-]{1,36}$/;
+
+/** Google's place ids: letters, digits, `-` and `_`. Anything else is not sent to Google. */
+export const PLACE_ID = /^[A-Za-z0-9_-]{10,300}$/;
+
+/**
+ * Suggestions for a plan's location as it is typed, by Places Autocomplete, leaning towards
+ * HOME_REGION like `geocode`. Picking one gives a place id, which `placeLocation` turns into
+ * coordinates, so the plan is searched where the person chose rather than wherever a text
+ * search of their words lands. `sessionToken` ties the keystrokes and the pick into one
+ * billed session.
+ */
+export async function suggestLocations(
+  input: string,
+  key: string,
+  sessionToken?: string,
+  fetcher: Fetcher = fetch,
+): Promise<LocationSuggestion[]> {
+  type Prediction = {
+    placeId?: string;
+    text?: { text?: string };
+    structuredFormat?: { mainText?: { text?: string }; secondaryText?: { text?: string } };
+  };
+  const data = await postPlaces<{ suggestions?: { placePrediction?: Prediction }[] }>(
+    "places:autocomplete",
+    {
+      input,
+      locationBias: {
+        circle: { center: { latitude: HOME_REGION.lat, longitude: HOME_REGION.lng }, radius: 50_000 },
+      },
+      ...(sessionToken && SESSION_TOKEN.test(sessionToken) ? { sessionToken } : {}),
+    },
+    key,
+    "suggestions.placePrediction.placeId,suggestions.placePrediction.text,suggestions.placePrediction.structuredFormat",
+    fetcher,
+  );
+  return (data.suggestions ?? []).flatMap(({ placePrediction: p }) => {
+    const label = p?.text?.text?.trim();
+    if (!p?.placeId || !PLACE_ID.test(p.placeId) || !label) return [];
+    const main = p.structuredFormat?.mainText?.text?.trim() || label;
+    return [{ placeId: p.placeId, label, main, secondary: p.structuredFormat?.secondaryText?.text?.trim() ?? "" }];
+  });
+}
+
+/** Where a place picked from `suggestLocations` is; null when Google no longer knows the id. */
+export async function placeLocation(
+  placeId: string,
+  key: string,
+  sessionToken?: string,
+  fetcher: Fetcher = fetch,
+): Promise<LatLng | null> {
+  if (!PLACE_ID.test(placeId)) return null;
+  const query =
+    sessionToken && SESSION_TOKEN.test(sessionToken) ? `?sessionToken=${encodeURIComponent(sessionToken)}` : "";
+  const res = await fetcher(`https://places.googleapis.com/v1/places/${placeId}${query}`, {
+    headers: { "X-Goog-Api-Key": key, "X-Goog-FieldMask": "location" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`Places places/{id} ${res.status}${await googleReason(res)}`);
+  const data = (await res.json()) as { location?: { latitude: number; longitude: number } };
+  return data.location ? { lat: data.location.latitude, lng: data.location.longitude } : null;
 }
 
 /**
@@ -468,13 +593,25 @@ export type ResolvedPool =
     }
   /** Local development only: the Yelp Open Dataset on disk (yelp-pool.ts). */
   | { source: "yelp"; location: string; center: LatLng; restaurants: Place[] }
-  | { source: "seed"; location: string | null; reason: string };
+  | {
+      source: "seed";
+      location: string | null;
+      reason: string;
+      /**
+       * Why there are no real places. Only "no-location" and "no-key" mean the seed is what the
+       * plan should use; the others mean a location was given but could not be searched, and the
+       * seed (made-up places on the Stanford campus) would quietly put the plan somewhere else.
+       */
+      cause: SeedCause;
+    };
+
+export type SeedCause = "no-location" | "no-key" | "not-found" | "too-few" | "error";
 
 /** Fewer usable places than this and the plan uses the seed instead. */
 export const MIN_POOL = 5;
 
 /**
- * The pool a plan STARTS with: the location geocoded, then one general "restaurants nearby"
+ * The pool a plan STARTS with: the location geocoded (or the suggestion the person picked), then one general "restaurants nearby"
  * search. More is fetched once the group has said what it wants (pool-extend.ts, #101). Falls
  * back to the seed when there is no key, the place can't be found, or fewer than MIN_POOL
  * restaurants map cleanly.
@@ -483,18 +620,23 @@ export async function resolvePool(
   location: string | null,
   key = process.env.GOOGLE_PLACES_API_KEY,
   fetcher: Fetcher = fetch,
+  /** The place the person picked from the suggestions for `location`, when they picked one. */
+  picked?: PickedPlace | null,
 ): Promise<ResolvedPool> {
   const where = location?.trim() || null;
-  if (!where) return { source: "seed", location: null, reason: "no location given" };
-  if (!key) return { source: "seed", location: where, reason: "no GOOGLE_PLACES_API_KEY" };
+  if (!where) return { source: "seed", location: null, reason: "no location given", cause: "no-location" };
+  if (!key) return { source: "seed", location: where, reason: "no GOOGLE_PLACES_API_KEY", cause: "no-key" };
   try {
-    const center = await geocode(where, key, fetcher);
-    if (!center) return { source: "seed", location: where, reason: "location not found" };
+    const center = picked
+      ? await placeLocation(picked.placeId, key, picked.sessionToken, fetcher)
+      : await geocode(where, key, fetcher);
+    if (!center) return { source: "seed", location: where, reason: "location not found", cause: "not-found" };
     const restaurants = toPlaces(await nearbyRestaurants(center, key, 5000, fetcher), center);
     const usable = restaurants.filter(hasLegacyCuisine).length;
-    if (usable < MIN_POOL) return { source: "seed", location: where, reason: `only ${usable} usable places nearby` };
+    if (usable < MIN_POOL)
+      return { source: "seed", location: where, reason: `only ${usable} usable places nearby`, cause: "too-few" };
     return { source: "places", location: where, center, restaurants };
   } catch (err) {
-    return { source: "seed", location: where, reason: (err as Error).message };
+    return { source: "seed", location: where, reason: (err as Error).message, cause: "error" };
   }
 }

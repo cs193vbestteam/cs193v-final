@@ -84,12 +84,12 @@
         }
       ],
       "expected": {
-        "restaurantId": "palo-alto-mountain-view-035",
+        "restaurantId": "palo-alto-mountain-view-079",
         "startTime": "18:00",
         "cannotCome": 0,
         "alternatives": [
           {
-            "restaurantId": "palo-alto-mountain-view-079",
+            "restaurantId": "palo-alto-mountain-view-035",
             "startTime": "18:00",
             "cannotCome": 0
           },
@@ -104,7 +104,7 @@
             "cannotCome": 0
           },
           {
-            "restaurantId": "palo-alto-mountain-view-081",
+            "restaurantId": "palo-alto-mountain-view-030",
             "startTime": "18:00",
             "cannotCome": 0
           },
@@ -220,10 +220,15 @@
         }
       ],
       "expected": {
-        "restaurantId": "palo-alto-mountain-view-128",
+        "restaurantId": "palo-alto-mountain-view-046",
         "startTime": "19:00",
         "cannotCome": 0,
         "alternatives": [
+          {
+            "restaurantId": "palo-alto-mountain-view-128",
+            "startTime": "19:00",
+            "cannotCome": 0
+          },
           {
             "restaurantId": "palo-alto-mountain-view-001",
             "startTime": "19:00",
@@ -236,11 +241,6 @@
           },
           {
             "restaurantId": "palo-alto-mountain-view-127",
-            "startTime": "19:00",
-            "cannotCome": 0
-          },
-          {
-            "restaurantId": "palo-alto-mountain-view-119",
             "startTime": "19:00",
             "cannotCome": 0
           },

@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState, useTransition } from "react";
+import { VoiceButton, withSpoken } from "./VoiceButton";
 import { sendMessageAction, setReadyAction } from "@/app/actions";
 import { MAX_MESSAGE_CHARS, MESSAGE_HINT_FROM } from "@/lib/chat-limits";
 import type { MissingField } from "@/lib/constraints";
 import type { ChatTurn } from "@/lib/extract";
 import type { AnswerStep } from "@/lib/member-state";
+import { RECALL_YES, recallOffer } from "@/lib/recall-offer";
 import { AnswerDial } from "./AnswerDial";
 import { useLiquidGlass } from "./LiquidGlass";
 
@@ -71,9 +73,13 @@ export function PrivateChat({
   const [localReply, setLocalReply] = useState<ChatSnapshot | null>(null);
   const [submission, setSubmission] = useState<ChatSnapshot | null>(null);
   const [text, setText] = useState("");
+  // They pressed "Something changed" under what is remembered: the message box asks what.
+  const [changing, setChanging] = useState(false);
   /** A question the person chose to answer out of turn. Cleared when they send. */
   const [picked, setPicked] = useState<AnswerStep["topic"] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** What the browser thinks it is hearing, shown in the empty box until the words are settled. */
+  const [hearing, setHearing] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const bottom = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -125,10 +131,14 @@ export function PrivateChat({
 
   // Before the person has said anything, the chat opens on a greeting instead of a lone bubble.
   // The whole chat is the greeting then: the orb, their name, two short lines and the message box.
-  // The assistant's full opening message, the progress and the way to finish appear with the first
-  // message. Who processes the chat is named on the line under the message box, before anyone types.
+  // The progress and the way to finish appear with the first message. Who processes the chat is
+  // named on the line under the message box, before anyone types.
   const welcome = !ready && missing.length > 0 && messages.length > 0 && messages.every((m) => m.role === "assistant");
   const opening = welcome;
+  // The one part of the assistant's opening message the greeting must not leave out: what it
+  // remembers from an earlier plan and asks about (recall.ts). It is sent to the model and a yes
+  // records it, so it is shown here, where the person reads it before they answer.
+  const remembered = opening ? recallOffer(messages[0]?.content) : null;
 
   /** The orb leans toward the pointer anywhere over the chat. */
   function lean(e: React.PointerEvent<HTMLElement>) {
@@ -179,9 +189,14 @@ export function PrivateChat({
 
   function send(e: React.FormEvent) {
     e.preventDefault();
-    const msg = text.trim();
+    deliver(text, true);
+  }
+
+  /** Sends a message: what is in the box, or a one-tap answer, which leaves a draft in the box alone. */
+  function deliver(said: string, fromBox: boolean) {
+    const msg = said.trim();
     if (!msg || pending) return;
-    setText("");
+    if (fromBox) setText("");
     setPicked(null);
     setError(null);
     setSubmission({ eventId, messages: [...messages, { role: "user", content: msg }], summary, missing, progress });
@@ -256,6 +271,32 @@ export function PrivateChat({
               <Orb size="clamp(4.5rem, 14vw, 6rem)" busy={pending} />
               <p className="chat-hello">{name ? `Hello, ${name}` : "Hello"}</p>
               <p className="chat-ask">I can help with your plan today.</p>
+              {remembered && <p className="chat-recall">{remembered}</p>}
+              {remembered && (
+                // The two answers the question asks for, without typing. A yes is sent as it is;
+                // a change has to be said in words, so that one only moves to the message box.
+                <div className="recall-answers" role="group" aria-label="Is what I remember still right?">
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    disabled={pending}
+                    onClick={() => deliver(RECALL_YES, false)}
+                  >
+                    Yes, still right
+                  </button>
+                  <button
+                    type="button"
+                    className="quick-chip"
+                    disabled={pending}
+                    onClick={() => {
+                      setChanging(true);
+                      input.current?.focus();
+                    }}
+                  >
+                    Something changed
+                  </button>
+                </div>
+              )}
             </div>
           ) : (
             messages.map((m, i) =>
@@ -390,11 +431,24 @@ export function PrivateChat({
               className="prompt-input"
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder='Try: "dinner after 7, around $30, vegetarian"'
+              placeholder={
+                hearing ??
+                (changing && remembered
+                  ? 'What changed? For example "I eat fish now"'
+                  : 'Try: "dinner after 7, around $30, vegetarian"')
+              }
               maxLength={MAX_MESSAGE_CHARS}
               aria-label="Message your assistant"
               aria-describedby={text.length >= MESSAGE_HINT_FROM ? "message-room" : undefined}
               autoComplete="off"
+            />
+            <VoiceButton
+              disabled={pending}
+              onError={setError}
+              onText={(final, interim) => {
+                if (final) setText((draft) => withSpoken(draft, final, MAX_MESSAGE_CHARS));
+                setHearing(interim ? `${interim}…` : null);
+              }}
             />
             <button className="prompt-send" disabled={pending || !text.trim()}>
               <span className="sr-only">Send</span>

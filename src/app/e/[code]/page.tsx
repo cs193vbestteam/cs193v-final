@@ -20,10 +20,11 @@ import {
   countMembers,
   getEventByCode,
   getMyConstraints,
-  myPlanMatches,
+  myPlanTrips,
   getMyMessages,
   getResult,
   isMember,
+  issuedAt,
   listMembers,
   myDriverRoute,
   planPulse,
@@ -39,6 +40,7 @@ import { getRestaurant } from "@/lib/restaurants";
 import { scenarioFor } from "@/lib/scenario";
 import { nudgeMessage, resultMessage } from "@/lib/share";
 import { currentUser, requireUser } from "@/lib/session";
+import { optionVotes } from "@/lib/votes";
 
 // Finding a plan can make a few LLM calls per round (agents + mediator); give it room on Vercel.
 export const maxDuration = 60;
@@ -102,7 +104,9 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
     getMyConstraints(event.id, user.id),
     getResult(event.id, user.id),
   ]);
-  const rerunnable = result ? await canRerun(event.id, user.id) : true;
+  const [rerunnable, votes] = result
+    ? await Promise.all([canRerun(event.id, user.id), optionVotes(event.id, user.id)])
+    : [true, null];
   const { describeConstraints, missingFields, answerProgress } = scenarioFor(event.scenario);
   const me = members.find((m) => m.userId === user.id)!;
   // `members` comes in join order, which is what keeps each person's animal the same on every visit.
@@ -111,11 +115,18 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
   const h = await headers();
   const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
   const planUrl = `${origin}/e/${code}`;
-  // What this person asked for that the plan gives them: for their eyes only, never in the shared result.
-  const mine =
+  // How long, and how far, this person's own trip is to each place on the list: for their eyes
+  // only, never in the shared result.
+  const myTrips =
     result?.proposal && result.status !== "no_deal" && result.engine === "optimizer"
-      ? await myPlanMatches(event.id, user.id, result.proposal)
-      : [];
+      ? await myPlanTrips(
+          event.id,
+          user.id,
+          (result.options?.length ? result.options : [{ proposal: result.proposal }]).map(
+            (o) => o.proposal.restaurantId,
+          ),
+        )
+      : {};
   // For someone driving others: their own route, with where each rider starts. Theirs alone, and
   // only asked for when the plan has a car with riders in it at all.
   const driving =
@@ -201,7 +212,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           ...("address" in chosen && chosen.address ? { address: chosen.address } : {}),
           ...("mapsUrl" in chosen && chosen.mapsUrl ? { mapsUrl: chosen.mapsUrl } : {}),
           url: planUrl,
-          decidedAt: result.decidedAt,
+          decidedAt: issuedAt(result),
         })
       : null;
   // What the ticket shows is what the plan card shows to everyone: nothing of anyone's own answers.
@@ -214,8 +225,10 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
           place: chosen.name,
           ...(chosenAddress ? { address: chosenAddress } : {}),
           // With a date the plan can go in a calendar, and the ticket's code is its calendar file:
-          // the key lets whoever holds the ticket fetch it without signing in (calendar.ics/route.ts).
-          url: event.date ? `${planUrl}/calendar.ics?k=${ticketKey(event.id, result.decidedAt)}` : planUrl,
+          // the key lets whoever holds the ticket fetch it without signing in (t/[id]/calendar.ics).
+          // A ticket is passed around, so its code never holds the invite code: the calendar
+          // address goes by the plan's id, and a plan with no date gets the front page.
+          url: event.date ? `${origin}/t/${event.id}/calendar.ics?k=${ticketKey(event.id, issuedAt(result))}` : origin,
           calendar: !!event.date,
           date: event.date ? formatPlanDate(event.date) : "",
           time: clockLabel(result.proposal.slot),
@@ -306,11 +319,16 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
               result={result}
               date={event.date}
               stale={stale}
-              mine={mine}
+              trips={myTrips}
               route={driving}
               lateJoiner={stale === "joined" && !me.ready}
               actions={share}
               rerun={rerun}
+              voting={
+                votes
+                  ? { eventId: event.id, inviteCode: code, votes, isCreator: event.creatorId === user.id }
+                  : undefined
+              }
             />
           </section>
         </div>
@@ -447,7 +465,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
                       : `Waiting for ${creatorName} to settle the plan.`}
                 {event.decideAt !== null && (
                   <span className="mt-1 block font-mono text-xs uppercase tracking-wider">
-                    <Countdown until={event.decideAt} />
+                    <Countdown until={event.decideAt} unfinished={!me.ready} />
                   </span>
                 )}
               </p>

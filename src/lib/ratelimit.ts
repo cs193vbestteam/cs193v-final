@@ -20,6 +20,11 @@ export const LIMITS = {
   chatPerUser: { max: 30, windowMs: 10 * MINUTE },
   /** Plans one person can create per day. Each new plan costs a geocode and a restaurant search (Google Places). */
   createPlanPerUser: { max: 10, windowMs: DAY },
+  /**
+   * Location suggestions one person can ask for while typing a plan's location (Places
+   * Autocomplete). The form waits for a pause in typing, so one location is a handful of these.
+   */
+  suggestPerUser: { max: 100, windowMs: 10 * MINUTE },
   /** Model calls from a plan's private chats per day, everyone's together; after that, the rule-based reader answers. */
   llmPerPlan: { max: 300, windowMs: DAY },
   /** Login attempts per email address (also covers the password check before deleting an account). */
@@ -43,6 +48,26 @@ export const LIMITS = {
    * needs a handful of runs; nobody needs dozens.
    */
   runsPerPlan: { max: 6, windowMs: DAY },
+  /**
+   * Place photos one person can open (place-photo/route.ts): the list of options shows up to three
+   * for each of six places, so this is a few dozen openings of the list.
+   */
+  photosPerUser: { max: 200, windowMs: HOUR },
+  /**
+   * Place photos the whole app fetches from Google in 30 days. Each one is billed; this keeps the
+   * app inside Google's free monthly allowance for photos. Past it, the list shows no photos.
+   */
+  photosPerApp: { max: 1000, windowMs: 30 * DAY },
+  /**
+   * Times one person's trips to a plan's places are asked of Google (routes.ts). An answer is kept
+   * for hours, so this only matters for someone who keeps changing where they start.
+   */
+  routesPerUser: { max: 30, windowMs: HOUR },
+  /**
+   * Route lookups the whole app makes in 30 days: up to six places each, so about 9,000 billed
+   * elements, inside Google's free monthly allowance. Past it, trip times are not shown.
+   */
+  routesPerApp: { max: 1500, windowMs: 30 * DAY },
 } satisfies Record<string, Limit>;
 
 /**
@@ -55,9 +80,14 @@ export const rateKey = {
   chat: (userId: string) => `chat:${anon(userId)}`,
   llm: (eventId: string) => `llm:${anon(eventId)}`,
   createPlan: (userId: string) => `create-plan:${anon(userId)}`,
+  suggest: (userId: string) => `suggest:${anon(userId)}`,
   autoNegotiate: (eventId: string) => `auto-negotiate:${anon(eventId)}`,
   runs: (eventId: string) => `runs:${anon(eventId)}`,
   running: (eventId: string) => `running:${anon(eventId)}`,
+  photos: (userId: string) => `photos:${anon(userId)}`,
+  photosApp: () => "photos:app",
+  routes: (userId: string) => `routes:${anon(userId)}`,
+  routesApp: () => "routes:app",
   loginEmail: (email: string) => `login-email:${blindIndex(email, "ratelimit")}`,
   loginIp: (ip: string) => `login-ip:${blindIndex(ip, "ratelimit")}`,
   signupIp: (ip: string) => `signup-ip:${blindIndex(ip, "ratelimit")}`,

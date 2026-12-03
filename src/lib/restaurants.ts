@@ -61,7 +61,15 @@ export type Restaurant = {
   /** The place's own website and phone number, from Google. Places only. */
   website?: string;
   phone?: string;
+  /** A few of the place's photos on Google, to show on the list of options. Places only. */
+  photos?: PlacePhoto[];
 };
+
+/**
+ * One photo of a place on Google: its resource name ("places/…/photos/…"), which the server turns
+ * into an image (app/place-photo/route.ts), and who took it, which Google asks to be shown with it.
+ */
+export type PlacePhoto = { name: string; by?: string; /** The photo's own page on Google Maps. */ source?: string };
 
 /**
  * A place in a plan's pool. Most are `Restaurant`s; a place whose food is none of the ten

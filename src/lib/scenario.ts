@@ -2,7 +2,7 @@ import { z } from "zod";
 import type { MissingField } from "./constraints";
 import type { AnswerStep, MemberState } from "./member-state";
 import type { ChatTurn } from "./extract";
-import type { ResolvedPool } from "./places";
+import type { PickedPlace, ResolvedPool } from "./places";
 import type { Preferences } from "./preferences";
 import type { Restaurant } from "./restaurants";
 import { meal } from "./scenario-meal";
@@ -60,7 +60,7 @@ export type Scenario = {
   /** Candidates for a plan with no location, or when live data is unavailable. */
   seedPool: Restaurant[];
   /** Candidates near `location` that can take the group on `date` (YYYY-MM-DD), falling back to the seed pool. */
-  resolvePool(location: string | null, date: string): Promise<ResolvedPool>;
+  resolvePool(location: string | null, date: string, picked?: PickedPlace | null): Promise<ResolvedPool>;
 
   /** One person's constraints as the negotiation contract. */
   compile(c: MemberState): Preferences;

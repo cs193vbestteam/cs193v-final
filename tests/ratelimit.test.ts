@@ -71,9 +71,11 @@ describe("hit (fixed window)", () => {
   });
 
   it("prunes counters that ended long ago", async () => {
+    // Long ago: a day past the longest window there is (the app's month of place photos).
+    const later = t0 + Math.max(...Object.values(LIMITS).map((l) => l.windowMs)) + 2 * 86_400_000;
     await setCounter("old", 5, t0);
-    await setCounter("new", 5, t0 + 3 * 86_400_000);
-    await prune(t0 + 3 * 86_400_000);
+    await setCounter("new", 5, later);
+    await prune(later);
     const { rows } = await (await db()).execute("SELECT key FROM rate_limits");
     expect(rows.map((r) => r.key)).toEqual(["new"]);
   });

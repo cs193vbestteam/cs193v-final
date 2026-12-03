@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { ZodError } from "zod";
+import { ZodError, z } from "zod";
 import { headers } from "next/headers";
 import { AuthError, authenticate, checkIpLimit, createGuest, createUser, upgradeGuest } from "@/lib/auth";
 import type { MissingField } from "@/lib/constraints";
@@ -27,7 +27,10 @@ import {
   setMaxMembers,
   setReady,
   planPulse,
+  pickOption,
 } from "@/lib/events";
+import { SESSION_TOKEN, suggestLocations, type LocationSuggestion, type PickedPlace } from "@/lib/places";
+import { hit, LIMITS, rateKey } from "@/lib/ratelimit";
 import { planDateSchema } from "@/lib/plan-date";
 import { DEFAULT_SCENARIO, ScenarioIdSchema, scenarioFor } from "@/lib/scenario";
 import { planCodeFrom } from "@/lib/plan-code";
@@ -35,6 +38,7 @@ import { MEMORY_ITEMS, type MemoryItem } from "@/lib/memory";
 import { forgetMemory } from "@/lib/memory-store";
 import { currentUser, endSession, requireUser, startSession } from "@/lib/session";
 import { safeNext } from "@/lib/redirect";
+import { castVote, OptionKeySchema, VoteSchema } from "@/lib/votes";
 
 export type FormState = { error?: string };
 
@@ -122,6 +126,37 @@ export async function logoutAction() {
   redirect("/login");
 }
 
+/** The suggestion picked for the location, if the form says one was. createEvent checks the values. */
+function pickedPlace(form: FormData): PickedPlace | null {
+  const placeId = String(form.get("placeId") ?? "");
+  if (!placeId) return null;
+  return { placeId, sessionToken: String(form.get("placeSession") ?? "") || undefined };
+}
+
+const SuggestInput = z.object({
+  input: z.string().trim().min(2).max(120),
+  sessionToken: z.string().regex(SESSION_TOKEN),
+});
+
+/**
+ * Google's suggestions for what is being typed into a new plan's location. Quietly empty when
+ * there is no Places key, the person has asked for too many, or Google is unreachable: the
+ * field still takes free text, which is looked up when the plan is created.
+ */
+export async function suggestLocationsAction(input: string, sessionToken: string): Promise<LocationSuggestion[]> {
+  const user = await requireUser();
+  const key = process.env.GOOGLE_PLACES_API_KEY?.trim();
+  const parsed = SuggestInput.safeParse({ input, sessionToken });
+  if (user.guest || !key || !parsed.success) return [];
+  if (!(await hit(rateKey.suggest(user.id), LIMITS.suggestPerUser)).allowed) return [];
+  try {
+    return await suggestLocations(parsed.data.input, key, parsed.data.sessionToken);
+  } catch (err) {
+    console.error("Could not suggest locations:", (err as Error).message);
+    return [];
+  }
+}
+
 export async function createEventAction(_: FormState, form: FormData): Promise<FormState> {
   const user = await requireUser();
   // A guest cannot come back from another browser, so a plan they made could be left with nobody able to manage it.
@@ -140,6 +175,7 @@ export async function createEventAction(_: FormState, form: FormData): Promise<F
         date,
         PlanSizeSchema.parse(form.get("maxMembers") ?? DEFAULT_PLAN_SIZE),
         DecideAfterSchema.parse(form.get("decideAfter") ?? 0),
+        pickedPlace(form),
       )
     ).inviteCode;
   } catch (err) {
@@ -204,8 +240,8 @@ export async function setReadyAction(
   } catch (err) {
     return { error: friendly(err) };
   }
-  // A plan whose time is already up is worked out as soon as a second person is done. If that
-  // fails, being done still stands.
+  // A plan whose time is already up is worked out as soon as a second person is done, and a full
+  // plan as soon as its last person is. If that fails, being done still stands.
   let notice: string | undefined;
   if (ready) {
     try {
@@ -223,6 +259,38 @@ export async function runNegotiationAction(eventId: string, inviteCode: string):
   const user = await requireUser(`/e/${inviteCode}`);
   try {
     await runNegotiation(eventId, user.id);
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/**
+ * Likes one option on the plan's list (1), or takes the like back (null). Any member
+ * may vote, guests included: they answered the same questions and the plan is theirs too.
+ */
+export async function voteOptionAction(
+  eventId: string,
+  inviteCode: string,
+  key: string,
+  vote: 1 | null,
+): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await castVote(String(eventId), user.id, OptionKeySchema.parse(key), VoteSchema.parse(vote));
+  } catch (err) {
+    return { error: friendly(err) };
+  }
+  revalidatePath(`/e/${inviteCode}`);
+  return {};
+}
+
+/** Creator only (checked in pickOption). Makes one of the options on the list the plan. */
+export async function pickOptionAction(eventId: string, inviteCode: string, key: string): Promise<{ error?: string }> {
+  const user = await requireUser(`/e/${inviteCode}`);
+  try {
+    await pickOption(String(eventId), user.id, OptionKeySchema.parse(key));
   } catch (err) {
     return { error: friendly(err) };
   }
@@ -341,7 +409,8 @@ export async function planPulseAction(eventId: string): Promise<string | null> {
   const user = await currentUser();
   if (!user || typeof eventId !== "string") return null;
   // Open pages ask this every few seconds, so this is also where a plan whose time is up gets
-  // worked out: nothing else is running to notice the time.
+  // worked out: nothing else is running to notice the time. The same goes for a plan that became
+  // full and done without anyone pressing "I'm done" last, when its creator lowered its size.
   try {
     await negotiateWhenDue(eventId, user.id);
   } catch (err) {

@@ -13,6 +13,7 @@ import {
   startNote,
   whichNumber,
   withoutAnsweredDiet,
+  sameNameRetyped,
 } from "@/lib/assistant";
 import { RUBRIC, TOOL, stateBlock } from "@/lib/assistant-prompt";
 import { FAR_SCORE, NEAR_SCORE, compactScores, matchCuisine } from "@/lib/cuisine-table";
@@ -618,6 +619,32 @@ describe("kinds of place: words in, the fixed list out", () => {
 });
 
 describe("restaurants named by the person", () => {
+  it("keeps one place when a misspelt name is typed again correctly (#262)", () => {
+    const first = apply(state(), out({ wantedRestaurants: ["Chef Zhao Kitch"] }));
+    const r = apply(first.state, out({ wantedRestaurants: ["Chef Zhao Kitchen"] }));
+    expect(r.state.prefs.wantedRestaurants).toEqual([{ name: "Chef Zhao Kitchen", id: null }]);
+    // A letter put right, and a place they changed their mind about, the same way.
+    const typo = apply(
+      apply(state(), out({ wantedRestaurants: ["Zarens Kitchen"] })).state,
+      out({ excludedRestaurants: ["Zareens Kitchen"] }),
+    );
+    expect(typo.state.prefs.wantedRestaurants).toEqual([]);
+    expect(typo.state.prefs.excludedRestaurants).toEqual([{ name: "Zareens Kitchen", id: null }]);
+  });
+
+  it("keeps two places whose names differ by a word, or that are both among the plan's places", () => {
+    const two = apply(
+      apply(state(), out({ wantedRestaurants: ["Thai Basil"] })).state,
+      out({ wantedRestaurants: ["Thai Basil Kitchen"] }),
+    );
+    expect(two.state.prefs.wantedRestaurants?.map((r) => r.name)).toEqual(["Thai Basil", "Thai Basil Kitchen"]);
+    expect(sameNameRetyped("Sushi 1", "Sushi 2")).toBe(false);
+    expect(sameNameRetyped("Pho Ha", "Pho Hoa")).toBe(false);
+    expect(sameNameRetyped("Evvia Estiatorio", "Evia Estiatorio")).toBe(true);
+    expect(sameNameRetyped("Café Venetia", "cafe venetia")).toBe(true);
+    expect(sameNameRetyped("Zareens", "Zareen's")).toBe(true);
+  });
+
   it("matches a typed name to a candidate without caring about case, accents or punctuation", () => {
     expect(matchRestaurant("ramen nagi", POOL)).toBe("place-ramen");
     expect(matchRestaurant("  RAMEN   NAGI! ", POOL)).toBe("place-ramen");
@@ -1038,9 +1065,10 @@ describe("the conversation is run by code", () => {
       "Topics that have not come up, which you may raise: time, budget, travel, diet, cuisine.",
     );
     expect(systemOf(fetchMock, 0)).toContain("Question you asked last: none");
-    // Travel was asked: the one question about everything optional is used up (#156). What the
-    // plan cannot do without can still be asked.
-    expect(systemOf(fetchMock, 1)).toContain("Topics that have not come up, which you may raise: time, diet.");
+    // Travel was asked, so it is not asked again; the others are still open, one at a time (#156).
+    expect(systemOf(fetchMock, 1)).toContain(
+      "Topics that have not come up, which you may raise: time, budget, diet, cuisine.",
+    );
     expect(systemOf(fetchMock, 1)).toContain("Question you asked last: travel");
     expect(after.chat).toMatchObject({ asked: ["travel", "diet"], lastAsked: "diet", turns: 2 });
   });
@@ -1132,7 +1160,7 @@ describe("the conversation is run by code", () => {
 describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
   const QUESTION = QUICK_PLACES_QUESTION.trim();
 
-  it("asks a vegetarian once, in the reply to the message that said so, after the model's own question", async () => {
+  it("asks a vegetarian once, in a message of its own, after the model's questions", async () => {
     stubModel((_m, call) =>
       call === 0
         ? {
@@ -1140,13 +1168,22 @@ describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
             asks: "budget",
             update: { time: { only: [{ meal: "dinner" }] }, dietary: ["vegetarian"] },
           }
-        : { reply: "Got it.", asks: "none", update: { budget: { max: 40, strength: "must" } } },
+        : call === 1
+          ? { reply: "Got it.", asks: "none", update: { budget: { max: 40, strength: "must" } } }
+          : { reply: "Sure.", asks: "none", update: {} },
     );
-    const { state: after, replies } = await converse(["dinner, and I'm vegetarian", "under 40"]);
-    // The line about the private number is code's too, and stays with the question about money.
-    expect(replies[0]).toBe(`Got it. Is there a budget you'd like to keep to?${PRIVATE_NUMBER} ${QUESTION}`);
-    expect(replies[1]).not.toContain(QUESTION);
-    // Asked in the first reply, and the message after it has passed without an answer.
+    const { state: after, replies } = await converse(
+      ["dinner, and I'm vegetarian", "under 40", "ok"],
+      state({}, { asked: ["travel", "cuisine"] }),
+    );
+    // One question per message: the model's question about money goes alone, with code's line
+    // about the private number, which stays with the question about money.
+    expect(replies[0]).toBe(`Got it. Is there a budget you'd like to keep to?${PRIVATE_NUMBER}`);
+    // With nothing else left to ask, it comes by itself.
+    expect(replies[1]).toContain(QUESTION);
+    expect(replies[1]).not.toMatch(/\?.*\?/);
+    expect(replies[2]).not.toContain(QUESTION);
+    // Asked in the second reply, and the message after it has passed without an answer.
     expect(after.chat.quickPlaces).toBe("asked");
     // Not answered: a juice bar is then not a meal for them (optimizer.test.ts).
     expect(after.prefs.quickPlaces).toBeUndefined();
@@ -1158,8 +1195,9 @@ describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
       asks: "none",
       update: { nothingTheyCannotEat: true, cuisine: { liked: [message.includes("healthy") ? "healthy" : "Thai"] } },
     }));
-    expect((await converse(["something healthy"])).replies[0]).toContain(QUESTION);
-    const thai = await converse(["Thai"]);
+    const rest = () => state({}, { answered: ["time"], asked: ["budget", "travel"] });
+    expect((await converse(["something healthy"], rest())).replies[0]).toContain(QUESTION);
+    const thai = await converse(["Thai"], rest());
     expect(thai.replies[0]).not.toContain(QUESTION);
     expect(quickPlacesStatus(thai.state)).toBe("none");
   });
@@ -1170,7 +1208,10 @@ describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
         ? { reply: "Got it.", asks: "none", update: { dietary: ["vegan"] } }
         : { reply: "Sounds good.", asks: "none", update: { quickPlaces: "ok" } },
     );
-    const { state: after, replies } = await converse(["I'm vegan", "sure"]);
+    const { state: after, replies } = await converse(
+      ["I'm vegan", "sure"],
+      state({}, { answered: ["time"], asked: ["budget", "travel", "cuisine"] }),
+    );
     expect(systemOf(fetchMock, 1)).toContain("Quick counter places: your last message ended with code's question");
     expect(after.prefs.quickPlaces).toBe("ok");
     expect(replies[1]).not.toContain(QUESTION);
@@ -1205,7 +1246,10 @@ describe("quick counter places: a juice bar, a salad-bowl spot (#289)", () => {
           ? { reply: "Got it.", asks: "none", update: { budget: { max: 40 } } }
           : { reply: "Got it.", asks: "none", update: { quickPlaces: "ok" } },
     );
-    const { state: after, replies } = await converse(["vegetarian, any food", "under 40", "sounds good"]);
+    const { state: after, replies } = await converse(
+      ["vegetarian, any food", "under 40", "sounds good"],
+      state({}, { answered: ["time"], asked: ["budget", "travel", "cuisine"] }),
+    );
     expect(replies[0]).toContain(QUESTION);
     // "Sounds good" two messages after the question is not an answer to it either.
     expect(after.prefs.quickPlaces).toBeUndefined();
@@ -1249,7 +1293,7 @@ describe("what is sent to the model", () => {
       "Recorded so far, in words: Budget: up to $40/person",
       `Recorded so far, as stored (JSON): ${JSON.stringify(s.prefs)}`,
       "Question you asked last: travel (minutes one way)",
-      "Topics that have not come up, which you may raise: time, diet. A follow-up on something they said is always allowed.",
+      "Topics that have not come up, which you may raise: time, diet, cuisine. A follow-up on something they said is always allowed.",
       "Where they start from: not known (only matters if they care about distance)",
       `Still needed before they can press "I'm done": time, what they cannot eat`,
       `Replies you have left: ${MAX_ASSISTANT_TURNS - 2} of ${MAX_ASSISTANT_TURNS}`,
@@ -1371,20 +1415,22 @@ describe("when the model's answer is unusable, the safety net takes the turn", (
 describe("a reply in which the model asks nothing", () => {
   const done = { answered: ["time", "diet"] as const };
   const say = (text: string, from: MemberState) => assistantTurn([{ role: "user", content: text }], from, RESTAURANTS);
-  it("is followed by one question about the optional things still open, once", async () => {
+  it("is followed by one question about the next optional thing still open, each once", async () => {
     stubModel(() => ({ reply: "Got it, up to $50 per person.", asks: "none", update: { budget: { max: 50 } } }));
     const first = await say(
       "up to $50",
       state({}, { answered: [...done.answered], asked: ["time", "diet", "budget"] }),
     );
-    expect(first.reply).toBe(
-      "Got it, up to $50 per person. What about how far you'd travel or food you're in the mood for?",
-    );
-    expect(first.state.chat.asked).toEqual(expect.arrayContaining(["travel", "cuisine"]));
-    // Asked once: left unanswered, they are not asked again. The person is told how to finish.
+    // One question per message: travel now, cuisine in the next reply.
+    expect(first.reply).toBe("Got it, up to $50 per person. How long a trip, one way, would you make?");
+    expect(first.state.chat.asked).toContain("travel");
+    expect(first.state.chat.asked).not.toContain("cuisine");
     stubModel(() => ({ reply: "Sure.", asks: "none", update: {} }));
     const second = await say("ok", first.state);
-    expect(second.reply).toBe("Sure. You can add anything else, or press \"I'm done\" when you're finished.");
+    expect(second.reply).toBe("Sure. What kind of food would you like?");
+    // Asked once: left unanswered, they are not asked again. The person is told how to finish.
+    const third = await say("ok", second.state);
+    expect(third.reply).toBe("Sure. You can add anything else, or press \"I'm done\" when you're finished.");
   });
 
   it("is left alone when it already says how to finish", async () => {

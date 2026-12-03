@@ -682,6 +682,31 @@ form:focus-within .plan-ticket {
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+/* A photo of the place, above the buttons: a short strip on a narrow screen, where it takes its
+   own row, and the top of the buttons' column on a wide one, which is otherwise empty. Never beside
+   the name: on a small screen there is not room for both. */
+.plan-hero-photo {
+  width: min(100%, 22rem);
+}
+.plan-hero-photo img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 5 / 2;
+  border-radius: 0.6rem;
+  object-fit: cover;
+  background: var(--color-line);
+}
+.plan-hero-photo figcaption {
+  margin-top: 0.3rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.6875rem;
+  color: var(--color-ink-3);
+}
+.plan-hero-photo .link {
+  color: inherit;
+}
 .plan-hero-none {
   margin-top: 0.9rem;
   max-width: 40rem;
@@ -743,20 +768,27 @@ form:focus-within .plan-ticket {
   .plan-hero {
     padding: 2rem 2rem 1.5rem;
   }
+  /* One row of facts, each as wide as its value plus the same share of the room left over, so the
+     gap after every value is the same whether it is "7:00 PM" or "~$18/person". Every fact has a
+     rule on its left; the list starts one fact-gutter to the left and that strip is clipped off,
+     so the first fact of each row, also a row that wrapped, has neither the rule nor the gutter. */
   .plan-hero-facts {
-    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
-  }
-  .plan-hero-facts > div:last-child:nth-child(odd) {
-    grid-column: auto;
+    --fact-gap: 0.875rem;
+    display: flex;
+    flex-wrap: wrap;
+    margin-left: calc(-1 * var(--fact-gap) - 1px);
+    clip-path: inset(0 0 0 calc(var(--fact-gap) + 1px));
   }
   .plan-hero-facts > div {
+    flex: 1 1 auto;
     border-bottom: 0;
     border-left: 1px solid var(--color-line);
-    padding: 1rem 1rem 0.25rem;
+    padding: 1rem var(--fact-gap) 0.25rem;
+    white-space: nowrap;
   }
-  .plan-hero-facts > div:first-child {
-    border-left: 0;
-    padding-left: 0;
+  /* A notch smaller than on a phone, so date, time, the trip there, cost and kind fit on one row. */
+  .plan-hero-facts dd {
+    font-size: 1.125rem;
   }
 }
 @media (min-width: 1024px) {
@@ -769,6 +801,22 @@ form:focus-within .plan-ticket {
   }
   .plan-hero-how {
     grid-column: 1 / -1;
+  } /* The photo takes the top of the buttons' column, which the buttons leave empty. */
+  .plan-hero-body:has(> .plan-hero-photo) .plan-hero-main {
+    grid-row: 1 / span 2;
+  }
+  .plan-hero-photo {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    margin-top: 2.25rem;
+  }
+  .plan-hero-photo img {
+    aspect-ratio: 16 / 9;
+  }
+  .plan-hero-body:has(> .plan-hero-photo) .plan-hero-actions {
+    grid-column: 2;
+    grid-row: 2;
   }
 }
 /* A person's animal, in a circle. In a plan it is ringed in green once they are done; the word
@@ -1209,33 +1257,11 @@ form:focus-within .plan-ticket {
   outline: 2px solid var(--color-seal);
   outline-offset: 2px;
 }
-/* Step three: the answer, on the same ticket a plan starts as. On the dark sheet the ticket is paper. */
+/* Step three: the answer, as the picture a group shares. */
 .scene-result {
   display: flex;
   flex-direction: column;
   align-items: center;
-}
-.scene-result .plan-ticket {
-  width: min(100%, 24rem);
-}
-.plan-ticket-paper {
-  color: var(--color-ink);
-  filter: drop-shadow(0 22px 26px rgb(22 20 15 / 0.5));
-}
-.plan-ticket-paper .plan-ticket-main,
-.plan-ticket-paper .plan-ticket-stub {
-  background: var(--color-surface);
-  background-image: none;
-}
-.plan-ticket-paper .plan-ticket-eyebrow,
-.plan-ticket-paper .plan-ticket-facts dt {
-  color: var(--color-ink-3);
-}
-.plan-ticket-paper .plan-ticket-stub::before {
-  border-left-color: var(--color-line-control);
-}
-.plan-ticket-paper .plan-ticket-count {
-  color: var(--color-seal-ink);
 }
 .seal {
   width: clamp(9rem, 20vw, 14rem);
@@ -2285,6 +2311,33 @@ form:focus-within .plan-ticket {
   text-wrap: balance;
   animation: bubble-in 0.6s var(--ease-out-expo) 0.4s both;
 }
+/* What the assistant remembers from an earlier plan and asks about: quiet, under the greeting. */
+.chat-recall {
+  margin-top: 1.25rem;
+  max-width: 34ch;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: var(--color-ink-2);
+  text-wrap: pretty;
+  animation: bubble-in 0.6s var(--ease-out-expo) 0.55s both;
+}
+/* The two one-tap answers to it. */
+.recall-answers {
+  margin-top: 0.875rem;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  animation: bubble-in 0.6s var(--ease-out-expo) 0.7s both;
+}
+.recall-answers .quick-chip {
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
+  animation: none;
+}
+.recall-answers .quick-chip:disabled {
+  opacity: 0.5;
+}
 
 /* The conversation fades out at an edge that has more behind it, like a page under another. */
 .chat-log {
@@ -2533,6 +2586,41 @@ form:focus-within .plan-ticket {
   cursor: not-allowed;
   background: var(--color-line-strong);
   color: var(--color-ink-2);
+}
+.prompt-mic {
+  display: grid;
+  width: 2rem;
+  height: 2rem;
+  flex: none;
+  place-items: center;
+  border-radius: 999px;
+  color: var(--color-ink-2);
+  transition:
+    color 0.25s ease,
+    background-color 0.25s ease;
+}
+.prompt-mic:hover:not(:disabled) {
+  color: var(--color-ink);
+  background: rgb(22 20 15 / 0.06);
+}
+.prompt-mic:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+.prompt-mic[data-listening] {
+  color: var(--color-paper);
+  background: var(--color-seal);
+  animation: mic-live 1.4s ease-in-out infinite;
+}
+@keyframes mic-live {
+  50% {
+    box-shadow: 0 0 0 5px rgb(22 20 15 / 0.1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .prompt-mic[data-listening] {
+    animation: none;
+  }
 }
 @keyframes send-off {
   to {
@@ -3159,6 +3247,8 @@ form:focus-within .plan-ticket {
   .orb[data-wake] > i,
   .chat-hello,
   .chat-ask,
+  .chat-recall,
+  .recall-answers,
   .word-in,
   .chat-latest,
   .quick-chip,

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createUser } from "@/lib/auth";
 import { db, resetDbForTests } from "@/lib/db";
 import {
@@ -188,6 +188,24 @@ describe("chat → constraints → negotiation", () => {
     expect((await runNegotiation(event.id, a.id)).status).toBe("agreed");
   });
 
+  it("a full plan works itself out when its last person is done, with no time set", async () => {
+    const a = await makeUser("Alice");
+    const b = await makeUser("Bob");
+    const event = await createEvent(a.id, "Full", null, undefined, undefined, 2);
+    await joinEvent(event.inviteCode, b.id);
+    expect(event.decideAt).toBeNull();
+    await sendMessage(event.id, a.id, "Saturday dinner, $40, 20 minutes, no restrictions");
+    await setReady(event.id, a.id, true);
+    // Full, but Bob is not done: nothing yet.
+    expect(await negotiateWhenDue(event.id, a.id)).toBe(false);
+    await sendMessage(event.id, b.id, "Saturday dinner, $40, 20 minutes, no restrictions");
+    await setReady(event.id, b.id, true);
+    // Whoever is done last sets it off, creator or not.
+    expect(await negotiateWhenDue(event.id, b.id)).toBe(true);
+    expect(await getResult(event.id, a.id)).toMatchObject({ status: "agreed", participants: 2 });
+    expect(await negotiateWhenDue(event.id, a.id)).toBe(false);
+  });
+
   it("a timed plan works itself out when the time is up, from the people who are done", async () => {
     const { a, b, c, event } = await timed();
     expect(event.decideAt).toBeGreaterThan(Date.now());
@@ -287,6 +305,75 @@ describe("candidate pool per plan", () => {
     const { poolForEvent } = await import("@/lib/pool");
     expect((await poolForEvent(e.id)).source).toBe("seed");
     expect((await listMyEvents(a.id))[0]).toMatchObject({ location: "Palo Alto, CA", poolSource: "seed" });
+  });
+
+  describe("a location that cannot be searched", () => {
+    const answer = (body: unknown, status = 200) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async () => new Response(JSON.stringify(body), { status })),
+      );
+    beforeEach(() => {
+      process.env.GOOGLE_PLACES_API_KEY = "k";
+    });
+    afterEach(() => {
+      vi.unstubAllGlobals();
+      delete process.env.GOOGLE_PLACES_API_KEY;
+    });
+
+    // A plan "near San Francisco Japantown" whose location Google did not find was quietly given
+    // the seed: made-up places on the Stanford campus, so it recommended places by Stanford.
+    it("refuses the plan instead of putting it on the Stanford campus", async () => {
+      answer({ places: [] });
+      const a = await makeUser("Alice");
+      await expect(createEvent(a.id, "Dinner", "san francisco japan town")).rejects.toThrow(AccessError);
+      await expect(createEvent(a.id, "Dinner", "san francisco japan town")).rejects.toThrow(
+        /couldn't find "san francisco japan town" on the map/,
+      );
+      expect(await listMyEvents(a.id)).toEqual([]);
+    });
+
+    it("says so when there are too few restaurants there, or Google is unreachable", async () => {
+      const a = await makeUser("Alice");
+      answer({ places: [{ location: { latitude: 37.785, longitude: -122.43 }, types: ["neighborhood"] }] });
+      await expect(createEvent(a.id, "Dinner", "Japantown, San Francisco")).rejects.toThrow(
+        /too few restaurants near "Japantown, San Francisco"/,
+      );
+      answer("nope", 500);
+      await expect(createEvent(a.id, "Dinner", "Japantown, San Francisco")).rejects.toThrow(/look up restaurants/);
+      expect(await listMyEvents(a.id)).toEqual([]);
+    });
+  });
+
+  it("searches the suggestion picked in the form, by its place id", async () => {
+    process.env.GOOGLE_PLACES_API_KEY = "k";
+    const calls: { url: string; body?: string }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push({ url: String(url), body: init?.body ? String(init.body) : undefined });
+        if (String(url).includes("/places/ChIJ_japantown_sf"))
+          return Response.json({ location: { latitude: 37.785, longitude: -122.4294 } });
+        return Response.json({ places: [] });
+      }),
+    );
+    try {
+      const a = await makeUser("Alice");
+      const picked = { placeId: "ChIJ_japantown_sf", sessionToken: "tok123" };
+      // The fixture has no restaurants there, so the plan is refused; what matters is where it looked.
+      await expect(
+        createEvent(a.id, "Dinner", "Japantown, San Francisco, CA, USA", "meal", undefined, undefined, 0, picked),
+      ).rejects.toThrow(/too few restaurants/);
+      expect(calls[0].url).toContain("/places/ChIJ_japantown_sf?sessionToken=tok123");
+      expect(calls.some((c) => c.url.includes("searchText"))).toBe(false);
+      expect(JSON.parse(calls[1].body!).locationRestriction.circle.center).toEqual({
+        latitude: 37.785,
+        longitude: -122.4294,
+      });
+    } finally {
+      vi.unstubAllGlobals();
+      delete process.env.GOOGLE_PLACES_API_KEY;
+    }
   });
 
   it("rejects an absurdly long location", async () => {

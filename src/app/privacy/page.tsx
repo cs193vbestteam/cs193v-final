@@ -94,6 +94,7 @@ export default function PrivacyPage() {
             items={[
               "Up to 20 of the most recent messages in your chat.",
               "The preferences already noted for you: budget, when you are free, diet, allergy notes, restaurants you named, how you are getting there, and what you said about rides.",
+              "The plan's date and the area its creator typed in, and the words you used for where you are coming from.",
               "Our instructions to the assistant.",
             ]}
           />
@@ -125,15 +126,34 @@ export default function PrivacyPage() {
           />
         </Section>
 
+        <Section title="Speaking instead of typing">
+          <p>
+            The microphone button in the chat is optional. If you use it, your browser turns what you say into text: in
+            Chrome the sound goes to Google for that, in Safari to Apple. Settle never receives the sound. The text
+            appears in the message box and goes nowhere until you press send; from there it is handled like anything you
+            type.
+          </p>
+        </Section>
+
         <Section title="Places and starting points">
           <p>
-            The area a plan&apos;s creator types in is sent to Google Places to find restaurants. Once everyone is done,
-            Google is also asked for the kinds of food and the diets the group mentioned, near that area. It is not told
-            who asked for what, or how many people did.
+            The area a plan&apos;s creator types in is sent to Google Places to find restaurants, letter by letter as
+            they type, so that Google can suggest places. Once everyone is done, Google is also asked for the kinds of
+            food and the diets the group mentioned, near that area. It is not told who asked for what, or how many
+            people did.
+          </p>
+          <p>
+            If you ask for a restaurant by name and it is not among the places already found, Google Places is asked for
+            that name near the plan&apos;s area.
           </p>
           <p>
             If you tell your assistant where you are coming from, that text is sent to Google Places to find it on the
-            map. None of this is sent to an AI.
+            map. The words you used for it, though not the point on the map, are also part of what the AI reads.
+          </p>
+          <p>
+            To show you how long your own trip to each option is, Google&apos;s Routes service is sent the point you
+            start from, or the plan&apos;s area if you gave none, together with where the options are and how you
+            travel. It is not told who you are.
           </p>
           <p>
             Where you start is used to work out your trip and, if you answered about rides, to decide who rides with
