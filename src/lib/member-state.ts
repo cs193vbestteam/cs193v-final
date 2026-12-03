@@ -391,13 +391,23 @@ export function describeState(state: MemberState): string[] {
   } else if (settled("time")) lines.push("Can start: any time");
 
   if (prefs.budget) {
-    const { ideal, max, strength } = prefs.budget;
-    const text =
+    const { min, ideal, max, strength } = prefs.budget;
+    const top =
       max !== undefined && ideal !== undefined && ideal < max
         ? `ideally $${ideal}, up to $${max}/person`
         : max !== undefined
           ? `up to $${max}/person`
-          : `around $${ideal}/person`;
+          : ideal !== undefined
+            ? `around $${ideal}/person`
+            : null;
+    const text =
+      min === undefined
+        ? top!
+        : top === null
+          ? `at least $${min}/person`
+          : max !== undefined && (ideal === undefined || ideal === max)
+            ? `$${min} to $${max}/person`
+            : `at least $${min}, ${top}`;
     lines.push(`Budget: ${text}${LIMIT_WORDS[strength]}`);
   } else if (settled("budget")) lines.push("Budget: no limit");
 

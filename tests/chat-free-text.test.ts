@@ -137,33 +137,34 @@ describe("A. diet answers in the person's own words", () => {
 });
 
 describe("B. budgets in any numeric form", () => {
-  it("treats the range '50-100' as up to $50, stretching to $100", () => {
+  it("treats the range '50-100' as at least $50 and up to $100", () => {
     const turn = ruleTurn("50-100", askingBudget);
-    expect(turn.update).toMatchObject({ budgetMax: 50, budgetFlex: 50 });
+    expect(turn.update).toMatchObject({ budgetMin: 50, budgetMax: 100, budgetFlex: 0 });
     expect(turn.reply).not.toMatch(/didn't catch/);
-    expect(describeConstraints(mergeConstraints(askingBudget, turn.update))).toContain(
-      "Budget: up to $50/person (can stretch to $100)",
+    expect(describeConstraints(mergeConstraints(askingBudget, turn.update))).toEqual(
+      expect.arrayContaining(["Budget: up to $100/person", "Would rather spend at least $50/person"]),
     );
   });
 
   it.each([
-    ["50 to 100", 50, 50],
-    ["$50–$100", 50, 50],
-    ["between $30 and $45", 30, 15],
-    ["100-50", 50, 50],
-    ["around 60", 60, undefined],
-    ["60ish", 60, undefined],
-    ["100 max", 100, undefined],
-    ["under 80", 80, undefined],
-    ["$$", 40, undefined],
-  ])("understands %j", (text, max, flex) => {
+    ["50 to 100", 100, 0, 50],
+    ["$50–$100", 100, 0, 50],
+    ["between $30 and $45", 45, 0, 30],
+    ["100-50", 100, 0, 50],
+    ["around 60", 60, undefined, undefined],
+    ["60ish", 60, undefined, undefined],
+    ["100 max", 100, undefined, undefined],
+    ["under 80", 80, undefined, undefined],
+    ["$$", 40, undefined, undefined],
+  ])("understands %j", (text, max, flex, min) => {
     const update = ruleTurn(text, askingBudget).update;
     expect(update.budgetMax).toBe(max);
     expect(update.budgetFlex).toBe(flex);
+    expect(update.budgetMin).toBe(min);
   });
 
   it("reads a range with money words anywhere in the chat, but not a range of minutes", () => {
-    expect(extractBudget("I'd spend 25-35 per person")).toEqual({ budgetMax: 25, budgetFlex: 10 });
+    expect(extractBudget("I'd spend 25-35 per person")).toEqual({ budgetMin: 25, budgetMax: 35, budgetFlex: 0 });
     expect(extractBudget("20-30 minutes away is fine")).toEqual({});
     expect(ruleTurn("20-30 minutes", askingBudget).update.budgetMax).toBeUndefined();
   });

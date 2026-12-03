@@ -85,7 +85,11 @@ export function describePrefs(p: PersonPreferences): string[] {
   if (p.time?.preferred?.length) out.push(`Prefers ${list(p.time.preferred.map(range))} (${p.time.strength})`);
   for (const need of p.dietary ?? []) out.push(`Eats ${need}`);
   if (p.budget) {
-    const parts = [p.budget.ideal && `around $${p.budget.ideal}`, p.budget.max && `at most $${p.budget.max}`];
+    const parts = [
+      p.budget.min && `at least $${p.budget.min}`,
+      p.budget.ideal && `around $${p.budget.ideal}`,
+      p.budget.max && `at most $${p.budget.max}`,
+    ];
     out.push(`Budget ${parts.filter(Boolean).join(", ")} (${p.budget.strength})`);
   }
   if (p.travel) {
