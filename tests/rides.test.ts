@@ -171,8 +171,22 @@ describe("who rides with whom", () => {
     expect(effectiveModes(people)).toEqual(["drive", "drive", "rideshare"]);
     expect(everyoneRides(people)).toBe(true);
     expect(everyoneRides([...people, person("second-walker", "walk", { accepts: true })])).toBe(false);
-    expect(everyoneRides([person("a", null), person("b", "drive")])).toBe(false);
     expect(everyoneRides([])).toBe(false);
+  });
+
+  it("takes someone who said neither where they start nor how they travel to be able to go anywhere", () => {
+    // They see to their own way there, so they do not hold the group to walking distance.
+    expect(everyoneRides([person("a", null), person("b", "drive")])).toBe(true);
+    // Saying where they start, or that they walk, is saying something: then they count as on foot.
+    expect(everyoneRides([person("a", null, undefined, QUAD), person("b", "drive")])).toBe(false);
+    expect(everyoneRides([person("a", "walk"), person("b", "drive")])).toBe(false);
+    // Somebody has to be in a car: a group that said nothing at all is not sent further out.
+    expect(everyoneRides([person("a", null), person("b", null)])).toBe(false);
+    // Having said yes to a ride, they are still picked up from the plan's location.
+    const rides = planRides([person("a", null, { accepts: true }), person("b", "drive", { seats: 1 })], {
+      center: QUAD,
+    });
+    expect(rides.cars).toEqual([{ driver: "b", riders: ["a"], free: 0 }]);
   });
 
   it("is said in sentences, by name", () => {
