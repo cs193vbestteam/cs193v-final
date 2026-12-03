@@ -196,12 +196,12 @@ export function ResultCard({
             <span aria-hidden className="plan-hero-dot" />
             {headline}
             {stale && (
-              // Why it is only the best so far, for whoever wants to know; the person who joined is told it is them.
+              // Why it is only the best so far, for whoever wants to know; the person it leaves out is told it is them.
               <InfoTip label="Why this may change">
                 {stale === "joined"
                   ? lateJoiner
-                    ? "You joined after this was decided, so it does not count you yet. Tell your assistant what works for you; it is run again once everyone is done."
-                    : "Someone joined after this was decided, so it does not count them yet. Re-run it once everyone is done."
+                    ? "This was settled before you were done, so it does not count you yet. Finish with your assistant; it is run again once everyone is done."
+                    : "Not everyone was done when this was settled, so it does not count them yet. Re-run it once everyone is done."
                   : "Someone's answers have changed since this was decided, so it may no longer fit. Re-run it once everyone is done."}
               </InfoTip>
             )}

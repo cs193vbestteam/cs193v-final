@@ -465,7 +465,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
                       : `Waiting for ${creatorName} to settle the plan.`}
                 {event.decideAt !== null && (
                   <span className="mt-1 block font-mono text-xs uppercase tracking-wider">
-                    <Countdown until={event.decideAt} />
+                    <Countdown until={event.decideAt} unfinished={!me.ready} />
                   </span>
                 )}
               </p>
