@@ -244,7 +244,9 @@ test("two people plan a meal without seeing each other's limits", async ({ brows
       await page.getByRole("button", { name: "Why this may change" }).first().focus();
       await expect(
         page
-          .getByText(page === casey ? /You joined after this was decided/ : /Someone joined after this was decided/)
+          .getByText(
+            page === casey ? /This was settled before you were done/ : /Not everyone was done when this was settled/,
+          )
           .first(),
       ).toBeVisible();
       await expect(page.getByText(/answers have changed/)).toHaveCount(0);

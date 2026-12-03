@@ -21,7 +21,9 @@ export function GuestForm({ code }: { code: string }) {
         <h1 className="display mt-4 text-5xl sm:text-6xl">
           Just the <em>code.</em>
         </h1>
-        <p className="mt-5 text-sm text-ink-2">Guests stay signed in on this browser only.</p>
+        <p className="mt-5 text-sm text-ink-2">
+          Guests can only get back in from this browser. Save an account later to keep your plans.
+        </p>
       </div>
 
       <div className="card rise" style={{ "--d": "0.12s" } as React.CSSProperties}>
