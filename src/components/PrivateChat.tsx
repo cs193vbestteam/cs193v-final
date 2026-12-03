@@ -6,6 +6,7 @@ import { MAX_MESSAGE_CHARS, MESSAGE_HINT_FROM } from "@/lib/chat-limits";
 import type { MissingField } from "@/lib/constraints";
 import type { ChatTurn } from "@/lib/extract";
 import type { AnswerStep } from "@/lib/member-state";
+import { recallOffer } from "@/lib/recall-offer";
 import { AnswerDial } from "./AnswerDial";
 import { useLiquidGlass } from "./LiquidGlass";
 
@@ -125,10 +126,14 @@ export function PrivateChat({
 
   // Before the person has said anything, the chat opens on a greeting instead of a lone bubble.
   // The whole chat is the greeting then: the orb, their name, two short lines and the message box.
-  // The assistant's full opening message, the progress and the way to finish appear with the first
-  // message. Who processes the chat is named on the line under the message box, before anyone types.
+  // The progress and the way to finish appear with the first message. Who processes the chat is
+  // named on the line under the message box, before anyone types.
   const welcome = !ready && missing.length > 0 && messages.length > 0 && messages.every((m) => m.role === "assistant");
   const opening = welcome;
+  // The one part of the assistant's opening message the greeting must not leave out: what it
+  // remembers from an earlier plan and asks about (recall.ts). It is sent to the model and a yes
+  // records it, so it is shown here, where the person reads it before they answer.
+  const remembered = opening ? recallOffer(messages[0]?.content) : null;
 
   /** The orb leans toward the pointer anywhere over the chat. */
   function lean(e: React.PointerEvent<HTMLElement>) {
@@ -256,6 +261,7 @@ export function PrivateChat({
               <Orb size="clamp(4.5rem, 14vw, 6rem)" busy={pending} />
               <p className="chat-hello">{name ? `Hello, ${name}` : "Hello"}</p>
               <p className="chat-ask">I can help with your plan today.</p>
+              {remembered && <p className="chat-recall">{remembered}</p>}
             </div>
           ) : (
             messages.map((m, i) =>
