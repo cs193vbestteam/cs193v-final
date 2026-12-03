@@ -65,7 +65,7 @@ describe("who rides with whom", () => {
 
   it("puts a rider with the driver who starts nearest, while that driver has room", () => {
     const rides = planRides([
-      person("far-driver", "drive", { seats: 3 }, SAN_JOSE),
+      person("far-driver", "drive", { seats: 3 }, DOWNTOWN),
       person("near-driver", "drive", { seats: 1 }, QUAD),
       person("a", "walk", { accepts: true }, NEAR_QUAD),
       person("b", "walk", { accepts: true }, NEAR_QUAD),
@@ -74,6 +74,38 @@ describe("who rides with whom", () => {
       { driver: "far-driver", riders: ["b"], free: 2 },
       { driver: "near-driver", riders: ["a"], free: 0 },
     ]);
+  });
+
+  it("gives no seat in a car that could not collect them within twenty minutes, and tries the next person", () => {
+    const rides = planRides([
+      // San Jose is about an hour from the Quad at town speed.
+      person("far-driver", "drive", { seats: 3 }, SAN_JOSE),
+      person("near-driver", "drive", { seats: 1 }, QUAD),
+      person("a", "walk", { accepts: true }, NEAR_QUAD),
+      person("b", "walk", { accepts: true }, NEAR_QUAD),
+      // Gave no start, so there is nothing to measure: the far car's seat is theirs.
+      person("c", "transit", { accepts: true }),
+    ]);
+    expect(rides.cars).toEqual([
+      { driver: "far-driver", riders: ["c"], free: 2 },
+      { driver: "near-driver", riders: ["a"], free: 0 },
+    ]);
+    expect(rides.noSeat).toEqual(["b"]);
+  });
+
+  it("takes someone who gave no start to be at the plan's location, before the place is chosen too", () => {
+    const people = [
+      person("far-driver", "drive", { seats: 3 }, SAN_JOSE),
+      person("no-start", "walk", { accepts: true }),
+    ];
+    // With the plan at the Quad, the car from San Jose could not collect them in time: no seat
+    // now, as there will be none once the place is chosen.
+    expect(planRides(people, { center: QUAD }).noSeat).toEqual(["no-start"]);
+    expect(planRides(people, { place: DOWNTOWN, center: QUAD }).noSeat).toEqual(["no-start"]);
+    expect(everyoneRides(people, QUAD)).toBe(false);
+    // A driver who gave no start is at the plan's location as well, and takes them.
+    const local = [person("driver", "drive", { seats: 1 }), person("far-driver", "drive", { seats: 1 }, SAN_JOSE)];
+    expect(planRides([...local, people[1]], { center: QUAD }).cars[0].riders).toEqual(["no-start"]);
   });
 
   it("without start points, fills the car with the most seats left", () => {
@@ -230,7 +262,8 @@ describe("who rides with whom, once the place is chosen", () => {
 
   it("gives no seat to a walker who is nearly there, and passes it to the next person waiting", () => {
     const people = [
-      person("driver", "drive", { seats: 1 }, at(37.4)),
+      // Near enough to have either of them in the car within twenty minutes.
+      person("driver", "drive", { seats: 1 }, at(37.44)),
       person("next-door", "walk", { accepts: true }, at(37.499)),
       person("bus", "transit", { accepts: true }, at(37.42)),
     ];
@@ -276,6 +309,38 @@ describe("who rides with whom, once the place is chosen", () => {
     );
     expect(rides.cars).toEqual([{ driver: "driver", riders: ["walker"], free: 0 }]);
     expect(rides.rideshares).toEqual([["uber"]]);
+  });
+
+  it("does not spend more than twenty minutes collecting someone, however long their walk", () => {
+    // About 9 km from the driver: 22 minutes to reach, though the way round is under the
+    // half hour a driver makes for one person and the walk would take hours.
+    const walker = person("walker", "walk", { accepts: true }, { lat: 37.45, lng: -122.075 });
+    const rides = planRides([person("driver", "drive", { seats: 3 }, at(37.4)), walker], to);
+    expect(rides.cars).toEqual([{ driver: "driver", riders: [], free: 3 }]);
+    expect(rides.noSeat).toEqual(["walker"]);
+    // A driver who starts due west of them, 7.5 km away, has them in the car in 18.
+    const closer = planRides([person("driver", "drive", { seats: 3 }, at(37.45)), walker], to);
+    expect(closer.cars).toEqual([{ driver: "driver", riders: ["walker"], free: 2 }]);
+  });
+
+  it("counts the twenty minutes for the whole car: two pickups that each fit may not fit together", () => {
+    // Each is about 5 km from the driver, 12 minutes; they are 7 km from each other, so the
+    // second pickup would come 29 minutes after setting off.
+    const west = person("west", "walk", { accepts: true }, { lat: 37.43, lng: -122.2 });
+    const east = person("east", "walk", { accepts: true }, { lat: 37.43, lng: -122.12 });
+    const driver = person("driver", "drive", { seats: 3 }, at(37.4));
+    expect(planRides([driver, west], to).cars[0].riders).toEqual(["west"]);
+    expect(planRides([driver, east], to).cars[0].riders).toEqual(["east"]);
+    const rides = planRides([driver, west, east], to);
+    expect(rides.cars[0].riders).toHaveLength(1);
+    expect(rides.cars[0].free).toBe(2);
+    expect(rides.noSeat).toHaveLength(1);
+    // A second car takes the other one.
+    const two = planRides([driver, person("driver-2", "drive", { seats: 3 }, at(37.4)), west, east], to);
+    expect(two.cars.flatMap((c) => c.riders).sort()).toEqual(["east", "west"]);
+    expect(two.noSeat).toEqual([]);
+    // Before the place is chosen the same limit holds.
+    expect(planRides([driver, west, east]).cars[0].riders).toHaveLength(1);
   });
 
   it("goes a long way round for someone facing a long walk, with seats to spare", () => {
