@@ -370,7 +370,12 @@ describe("fuzzing: made-up inputs (fixed seed)", () => {
 
       const better = copy(input);
       const t = better.candidates.find((c) => c.id === target.id)!;
-      if (t.price && r.chance(0.5)) {
+      // Cheaper is only never worse when nobody named a price they would like to reach: a min or
+      // an ideal counts against a place that falls short of it.
+      const noFloor = input.people.every(
+        (p) => p.prefs.budget?.min === undefined && p.prefs.budget?.ideal === undefined,
+      );
+      if (t.price && noFloor && r.chance(0.5)) {
         const off = r.int(0, t.price.low);
         t.price = { low: t.price.low - off, high: t.price.high - off };
       } else {
@@ -997,7 +1002,7 @@ describe("degenerate inputs", () => {
   it("takes a free place, an absurdly expensive one, and travel of 0 and 180 minutes", () => {
     const prefs: PersonPreferences = {
       version: 1,
-      budget: { ideal: 1000, max: 1000, strength: "must" },
+      budget: { max: 1000, strength: "must" },
       travel: { idealMin: 180, maxMin: 180, strength: "must" },
     };
     const free = place("free", { price: { low: 0, high: 0 }, travelMin: { p1: 0 } });

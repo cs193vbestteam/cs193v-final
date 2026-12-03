@@ -84,17 +84,18 @@ function legacyView(state: MemberState, forRules: boolean): Constraints {
   if (prefs.time || settled("time")) c.availableSlots = availableTimes(prefs) as Slot[];
 
   if (prefs.budget) {
-    const { ideal, max } = prefs.budget;
+    const { min, ideal, max } = prefs.budget;
+    if (min !== undefined) c.budgetMin = Math.round(min);
     if (max !== undefined) {
       // The old format has a ceiling and a stretch above it: the ideal is the ceiling, the max the stretch.
       c.budgetMax = Math.round(ideal ?? max);
       c.budgetFlex = Math.round(max) - c.budgetMax;
-    } else {
+    } else if (ideal !== undefined) {
       // An ideal with no ceiling: aim for it and allow half as much again.
-      c.budgetMax = Math.round(ideal!);
-      c.budgetFlex = Math.min(UPDATE_LIMITS.budgetFlex.max, Math.round(ideal! / 2));
+      c.budgetMax = Math.round(ideal);
+      c.budgetFlex = Math.min(UPDATE_LIMITS.budgetFlex.max, Math.round(ideal / 2));
     }
-    c.budgetMax = Math.max(1, c.budgetMax);
+    if (c.budgetMax !== null) c.budgetMax = Math.max(1, c.budgetMax);
   } else if (settled("budget")) c.budgetNoLimit = true;
 
   if (prefs.travel) c.maxTravelMin = prefs.travel.maxMin ?? prefs.travel.idealMin ?? null;
@@ -175,16 +176,18 @@ export function applyLegacyUpdate(state: MemberState, update: ConstraintsUpdate)
 
   if (touches(update, BUDGET_KEYS)) {
     if (after.budgetMax !== null) {
+      const floor = after.budgetMin !== null ? { min: Math.min(after.budgetMin, after.budgetMax) } : {};
       prefs.budget = after.budgetFlex
-        ? { ideal: after.budgetMax, max: after.budgetMax + after.budgetFlex, strength: "must" }
-        : { max: after.budgetMax, strength: "must" };
+        ? { ...floor, ideal: after.budgetMax, max: after.budgetMax + after.budgetFlex, strength: "must" }
+        : { ...floor, max: after.budgetMax, strength: "must" };
       answered.add("budget");
-    } else if (after.budgetNoLimit || after.budgetMin !== null) {
+    } else if (after.budgetMin !== null) {
+      // A floor with no ceiling. Not a `must`: that is a limit on what they pay, and needs a max.
+      prefs.budget = { min: after.budgetMin, strength: "strong" };
+      answered.add("budget");
+    } else if (after.budgetNoLimit) {
       delete prefs.budget;
       answered.add("budget");
-      // The new format has no floor; keep what they said where they can see it.
-      if (after.budgetMin !== null)
-        prefs = addNote(prefs, "other", `Would rather spend at least $${after.budgetMin} a person`);
     }
   }
 

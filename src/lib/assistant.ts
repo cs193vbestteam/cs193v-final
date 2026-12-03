@@ -114,7 +114,12 @@ const BLOCKS = {
     preferred: z.array(TimeSpec).optional(),
     strength: StrengthIn,
   }),
-  budget: z.object({ ideal: z.number().optional(), max: z.number().optional(), strength: StrengthIn }),
+  budget: z.object({
+    min: z.number().optional(),
+    ideal: z.number().optional(),
+    max: z.number().optional(),
+    strength: StrengthIn,
+  }),
   travel: z.object({
     idealMin: z.number().optional(),
     maxMin: z.number().optional(),
@@ -847,6 +852,7 @@ function applyOutput(
 
   if (blocks.budget) {
     const given = {
+      ...(blocks.budget.min !== undefined ? { min: Math.round(blocks.budget.min) } : {}),
       ...(blocks.budget.ideal !== undefined ? { ideal: Math.round(blocks.budget.ideal) } : {}),
       ...(blocks.budget.max !== undefined ? { max: Math.round(blocks.budget.max) } : {}),
     };

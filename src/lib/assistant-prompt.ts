@@ -69,7 +69,7 @@ time. Meal words (${LIST(MEALS)}) or clock ranges {from, to} in 24-hour HH:MM; e
 The meal is on one day, the plan's date in STATE. When they say different things about different days ("Saturdays not before 8, other days from 6"), record only what applies to that day and leave the rest out.
 "to" is the latest the meal can START (done by 8 means starting by 19:00). A bare 1 to 9 is the afternoon or evening.
 
-budget, dollars per person. ideal = what they would like to spend; max = the most they would go to. "Around 30" is ideal 30. "Under 40" is max 40, strength must. "30ish but could do 50" is ideal 30, max 50. "At least 50" or "somewhere nice, $50 and up" is ideal 50 with NO max: a floor is not a ceiling. "$" is 20, "$$" 40, "$$$" 70, "$$$$" 120.
+budget, dollars per person. min = the least they would like to spend; ideal = what they would like to spend; max = the most they would go to. "Around 30" is ideal 30. "Under 40" is max 40, strength must. "30ish but could do 50" is ideal 30, max 50. A range is both of its ends and no ideal: "50 to 150" or "between 50 and 150" is min 50, max 150. "At least 50" or "somewhere nice, $50 and up" is min 50 with NO ideal and NO max: a floor is not a ceiling. A place cheaper than their min or well under their ideal counts against it, so never put the low end of a range in ideal. "$" is 20, "$$" 40, "$$$" 70, "$$$$" 120.
 
 travel, minutes one way: idealMin and maxMin, like budget. mode is how they get there, from ${LIST(TRAVEL_MODES)}: "a ten minute walk" is maxMin 10, mode walk; "a short drive" is mode drive; an Uber, a Lyft or a taxi is mode rideshare; leave mode out when they have not said. startText (its own field, beside travel) is where they are coming from, in their words ("Stanford Main Quad", "near University Ave and Emerson"); code finds it on the map and tells them if it cannot, so do not promise it worked. Never guess a start or a mode.
 
@@ -303,7 +303,15 @@ export const TOOL = {
           },
           budget: {
             type: "object",
-            properties: { ideal: { type: "number" }, max: { type: "number" }, strength: STRENGTH },
+            properties: {
+              min: {
+                type: "number",
+                description: "The least they would like to spend: a floor, or the low end of a range.",
+              },
+              ideal: { type: "number" },
+              max: { type: "number" },
+              strength: STRENGTH,
+            },
           },
           travel: {
             type: "object",

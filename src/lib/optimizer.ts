@@ -78,7 +78,8 @@ import {
  * those (`wishWeights`): with three wishes ranked, the 3/5 they hold is split 3 : 2 : 1.
  * Ranking a dimension they have no wish on does nothing, and someone with a single wish has a
  * fifth on it whatever order they give, so a priority list cannot be used to make one wish
- * louder than the next person's. Missing a strong wish costs the whole weight, missing a mild
+ * louder than the next person's. A budget counts against a place that is too cheap as well as
+ * one that is too dear (`budgetFit`). Missing a strong wish costs the whole weight, missing a mild
  * one half of it, and a dimension they never mentioned costs nothing. So one mild wish moves a
  * person between about 0.9 and 1, and cannot outweigh several strong ones.
  *
@@ -119,6 +120,15 @@ export const TIME_FALLOFF_HOURS = 3;
  */
 export const IDEAL_ONLY_ZERO_AT = 2;
 export const SOFT_MAX_OVERRUN = 1.5;
+/**
+ * A budget pulls from below as well as from above: someone who said "$50 to $150" or "around
+ * $100" did not ask for a $30 place. Below a stated `min`, satisfaction reaches zero at
+ * `MIN_ZERO_AT` times the min. With an ideal and no min ("around $100") cheaper is only a
+ * little worse: it falls in a straight line to `UNDER_IDEAL_AT_FREE` at a price of zero, so
+ * half the ideal still scores 0.75. A max alone ("under $40") is only a ceiling.
+ */
+export const MIN_ZERO_AT = 0.5;
+export const UNDER_IDEAL_AT_FREE = 0.5;
 /** No one's satisfaction counts as less than this in the product, so one zero or negative does not hide everyone else. */
 export const WELFARE_FLOOR = 0.05;
 
@@ -187,6 +197,27 @@ function ramp(x: number, ideal: number | undefined, max: number | undefined): nu
 }
 
 /**
+ * How well a price fits a budget, 0 to 1. Above the ideal (or the max) it is `ramp`. Below, see
+ * `MIN_ZERO_AT`: a stated min is a floor, and without one an ideal pulls gently. `under` says
+ * the price fell short rather than over, which `satisfaction` weighs less heavily.
+ */
+export function budgetFit(
+  price: number,
+  { min, ideal, max }: { min?: number; ideal?: number; max?: number },
+): { fit: number; under: boolean } {
+  const top = ideal ?? max;
+  if (top !== undefined && price > top) return { fit: ramp(price, ideal, max), under: false };
+  if (min !== undefined) {
+    if (price >= min) return { fit: 1, under: false };
+    return { fit: Math.max(0, 1 - (min - price) / (min * (1 - MIN_ZERO_AT))), under: true };
+  }
+  if (ideal !== undefined && price < ideal) {
+    return { fit: 1 - ((1 - UNDER_IDEAL_AT_FREE) * (ideal - price)) / ideal, under: true };
+  }
+  return { fit: 1, under: false };
+}
+
+/**
  * The weight of each dimension a person said something about (`stated`). Every dimension starts
  * with a fifth; the priority order moves weight only between the stated ones. Among those, the
  * ones the person ranked score from the top down, the last of them 1, and one more each when
@@ -230,9 +261,17 @@ export function satisfaction(
     const away = Math.min(...preferred.map((t) => Math.abs(hourOf(t) - hourOf(startTime))));
     got.time = Math.max(0, 1 - away / TIME_FALLOFF_HOURS);
   }
+  // A `must` budget is a limit on what they pay: it says nothing about a place being too cheap,
+  // so falling short of a min or an ideal never costs more than a strong wish.
+  let budgetUnder = false;
   if (budget) {
     const price = midPrice(r);
-    got.budget = price === null ? UNKNOWN_SATISFACTION : ramp(price, budget.ideal, budget.max);
+    if (price === null) got.budget = UNKNOWN_SATISFACTION;
+    else {
+      const { fit, under } = budgetFit(price, budget);
+      got.budget = fit;
+      budgetUnder = under;
+    }
   }
   if (travel) got.travel = ramp(r.travelMin[personId] ?? 0, travel.idealMin, travel.maxMin);
   if (cuisine) {
@@ -272,7 +311,9 @@ export function satisfaction(
   const weights = wishWeights(prefs.priority ?? [], stated);
   let score = 1;
   for (const dim of stated) {
-    score -= weights[dim]! * STRENGTH_COST[strengthOf(dim)] * (1 - got[dim]!);
+    const cost = STRENGTH_COST[strengthOf(dim)];
+    const capped = dim === "budget" && budgetUnder ? Math.min(cost, STRENGTH_COST.strong) : cost;
+    score -= weights[dim]! * capped * (1 - got[dim]!);
   }
 
   const diet = prefs.dietary ?? [];

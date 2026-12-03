@@ -1,7 +1,15 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { canAttend, notAMealFor, optimize, otherStartTimes, rankOptions, satisfaction } from "@/lib/optimizer";
+import {
+  budgetFit,
+  canAttend,
+  notAMealFor,
+  optimize,
+  otherStartTimes,
+  rankOptions,
+  satisfaction,
+} from "@/lib/optimizer";
 import {
   MAX_ALTERNATIVES,
   OptimizerInputSchema,
@@ -192,6 +200,56 @@ describe("strength", () => {
     const prefs = indian("mild");
     expect(satisfaction(prefs, "p1", places[1], "18:00")).toBe(1);
     expect(satisfaction(prefs, "p1", places[0], "18:00")).toBeCloseTo(0.9);
+  });
+});
+
+describe("a budget pulls from below as well as above", () => {
+  const cheap = place("cheap", { price: { low: 25, high: 35 } });
+  const mid = place("mid", { price: { low: 90, high: 110 } });
+  const at = (prefs: PersonPreferences, r: CandidateRestaurant) => satisfaction(prefs, "p1", r, "18:00");
+
+  it('does not send "$50 to $150" and "around $100" to a $30 place', () => {
+    const range: PersonPreferences = { version: 1, budget: { min: 50, max: 150, strength: "mild" } };
+    const around: PersonPreferences = { version: 1, budget: { ideal: 100, strength: "mild" } };
+    expect(chosen(group([range, around], [cheap, mid])).restaurantId).toBe("mid");
+    expect(at(range, mid)).toBe(1);
+    expect(at(around, mid)).toBe(1);
+  });
+
+  it("scores a place under the min down to nothing at half of it", () => {
+    expect(budgetFit(50, { min: 50, max: 150 })).toEqual({ fit: 1, under: false });
+    expect(budgetFit(40, { min: 50, max: 150 }).fit).toBeCloseTo(0.6);
+    expect(budgetFit(25, { min: 50 }).fit).toBe(0);
+    expect(budgetFit(400, { min: 50 }).fit).toBe(1); // a floor is not a ceiling
+  });
+
+  it("pulls only gently towards an ideal with no min", () => {
+    expect(budgetFit(50, { ideal: 100 })).toEqual({ fit: 0.75, under: true });
+    expect(budgetFit(15, { ideal: 30, max: 50 }).fit).toBe(0.75);
+    // Above the ideal nothing changed.
+    expect(budgetFit(150, { ideal: 100 }).fit).toBe(0.5);
+  });
+
+  it("leaves a max alone as a ceiling: cheaper is never worse", () => {
+    expect(budgetFit(5, { max: 40 })).toEqual({ fit: 1, under: false });
+  });
+
+  it("never counts too cheap as heavily as a must", () => {
+    const must: PersonPreferences = { version: 1, budget: { ideal: 60, max: 80, strength: "must" } };
+    const strong: PersonPreferences = { version: 1, budget: { ideal: 60, max: 80, strength: "strong" } };
+    expect(at(must, cheap)).toBe(at(strong, cheap));
+    expect(at(must, cheap)).toBeCloseTo(1 - 0.2 * 0.25);
+  });
+
+  it("refuses a min above the ideal or the max", () => {
+    const bad = (budget: object) =>
+      OptimizerInputSchema.safeParse({
+        ...group([NOTHING], [cheap]),
+        people: [{ id: "p1", prefs: { version: 1, budget } }],
+      }).success;
+    expect(bad({ min: 60, max: 50, strength: "mild" })).toBe(false);
+    expect(bad({ min: 60, ideal: 50, max: 90, strength: "mild" })).toBe(false);
+    expect(bad({ min: 50, strength: "strong" })).toBe(true);
   });
 });
 

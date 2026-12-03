@@ -37,8 +37,10 @@ export function myMatches(prefs: PersonPreferences, place: Place, startTime: Sta
   if ((prefs.time?.preferred ?? []).flatMap(startTimesIn).includes(startTime)) out.push("a time you prefer");
 
   const limit = prefs.budget?.max ?? prefs.budget?.ideal;
+  const least = prefs.budget?.min;
   const price = place.price ? (place.price.low + place.price.high) / 2 : null;
-  if (limit !== undefined && price !== null && price <= limit) out.push("within your budget");
+  const said = limit !== undefined || least !== undefined;
+  if (said && price !== null && price <= (limit ?? Infinity) && price >= (least ?? 0)) out.push("within your budget");
 
   return out.slice(0, MAX_MATCHES);
 }
