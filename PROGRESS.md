@@ -137,11 +137,23 @@ Last, we redesigned the home page (PR #174). The headline is much bigger now, an
 - Ask users what they actually mean by "must".
 - Maybe change ranking to: fewest excluded → fewest violated musts → highest group satisfaction.
 
+## Since November 17 (November 18 to December 3)
+
+### Frontend Progress
+
+- We added guest access so users can join a plan with just a six-digit code and a name. Guests can save their accounts later or delete their data (PRs #182, #235, #312).
+- We improved the chat with quick replies, progress tracking, and a summary that users can review and edit. We also fixed several issues where the assistant misunderstood user answers (PRs #179, #193, #257, #269).
+- We gave the creator more control over when the plan is generated. The creator can start it manually or set a timer. Plans also settle automatically when the group is full and everyone finishes (PRs #255, #363).
+- We redesigned the plan page with restaurant photos, addresses, clearer buttons, and fewer unnecessary controls (PRs #198, #236, #288, #361).
+- We added a shareable ticket that users can copy or download, with a QR code for adding the plan to their calendar (PRs #280, #314).
+- We improved the user experience based on user testing by making instructions clearer, removing unnecessary text, and making invite codes easier to copy (PRs #201, #248).
+- We redesigned the home page with a new headline, smoother scrolling, and a more interactive "How it works" section (PRs #212, #230, #234, #291, #320).
+
 ## Team contributions and next steps
 
 **Contributions** (from merged pull requests). Before Checkpoint 1, then since.
 
-- **Tyler** (`tylerhuangzy04`). _Before:_ interface redesign; the rebuilt negotiation core; the first Google Places integration and simulation harness; mobile and contrast fixes; browser tests; deletion screens; most of the issues that organised the work. _Since:_ automatic planning, share and nudge; the accessibility pass; creator controls and re-run limits; the wording of the pages; security headers; the user test and its notes.
+- **Tyler** (`tylerhuangzy04`). _Before:_ interface redesign; the rebuilt negotiation core; the first Google Places integration and simulation harness; mobile and contrast fixes; browser tests; deletion screens; most of the issues that organised the work. _Since:_ automatic planning, share and nudge; the accessibility pass; creator controls and re-run limits; the wording of the pages; security headers; the user test and its notes. _Since November 17:_ joining as a guest; the chat's greeting, quick answers and answer list; the creator starting the plan, the timer and the full-group rule; the settled plan block with its address and photo; the share ticket and its calendar code; the user test follow-ups; the helper-text pass; the home page.
 - **Jackson** (`jacksonfang0205`). _Before:_ the Postgres layer; lint, CI, secret scanning and the contributing guide; deletion in the data layer; rate limits; free-text diet and budget in the chat; the Claude-driven negotiation. _Since:_ per-user, per-field encryption; cost caps; the security audit; the secrets, encryption and cost documents.
 - **Yuxuan** (`yuxuanx-rain`). _Before:_ the larger restaurant pool; per-person travel; the ten-seed evaluation and Claude baseline; exploring after agreement; found the two-person leak. _Since:_ the optimizer's input format; the conversational chat that fills it; the cuisine table; plan dates and opening hours; the searches after the chats, including for diets; the real-model evaluation of the assistant; removal of the negotiation's model calls; the three AI documents.
 - **Mark** (`yangmar-yyc`). _Before:_ the database port into this repository; the scenario seam; the Yelp evaluation; the two-person privacy fix; the extractor evaluation and value limits; the masked final pick; the three documents; the review that found the fallback bug. _Since:_ the optimizer and its tie-breaks; the recorded groups on real restaurants and the adversarial tests; the optimizer in the real plan flow; the demo page.
