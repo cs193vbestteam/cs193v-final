@@ -1,5 +1,6 @@
 import type { Dim, Proposal } from "@/lib/evaluate";
 import { InfoTip } from "./InfoTip";
+import { PlanPhoto } from "./PlanPhoto";
 import { PlanOptions, type OptionTile, type Voting } from "./PlanOptions";
 import type { StoredResult } from "@/lib/events";
 import type { Tally } from "@/lib/mediator";
@@ -288,6 +289,11 @@ export function ResultCard({
           </p>
         )}
       </div>
+
+      {/* A photo of the place, above the buttons: its own short row on a narrow screen, the top of their column on a wide one. */}
+      {showPlan && "photos" in r && r.photos?.[0] && (
+        <PlanPhoto photo={r.photos[0]} {...("mapsUrl" in r && r.mapsUrl ? { placeUrl: r.mapsUrl } : {})} />
+      )}
 
       {/* What to do with the plan: one filled button, the rest outlined. */}
       <div className="plan-hero-actions">

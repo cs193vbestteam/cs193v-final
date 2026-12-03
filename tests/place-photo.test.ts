@@ -19,6 +19,13 @@ function google(photoUri: string | undefined = GOOGLE_IMAGE, ok = true) {
 }
 
 describe("photos kept from a search", () => {
+  it("keeps a photo's page on Google Maps, and nothing that is not Google's", () => {
+    const source = "https://www.google.com/maps/place//data=!3m4!1e2!3m2!1sAUc7tXV!2e10";
+    expect(photosOf({ id: "x", photos: [{ name: NAME, googleMapsUri: source }] })).toEqual([{ name: NAME, source }]);
+    for (const bad of ["https://evil.example/maps/x", "javascript:alert(1)", "http://www.google.com/maps/x"])
+      expect(photosOf({ id: "x", photos: [{ name: NAME, googleMapsUri: bad }] })).toEqual([{ name: NAME }]);
+  });
+
   it("asks for them, and keeps the first few with who took each one", () => {
     expect(PLACE_FIELDS).toContain("places.photos");
     const photos = Array.from({ length: 6 }, (_, i) => ({
