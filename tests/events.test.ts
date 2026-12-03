@@ -188,6 +188,24 @@ describe("chat → constraints → negotiation", () => {
     expect((await runNegotiation(event.id, a.id)).status).toBe("agreed");
   });
 
+  it("a full plan works itself out when its last person is done, with no time set", async () => {
+    const a = await makeUser("Alice");
+    const b = await makeUser("Bob");
+    const event = await createEvent(a.id, "Full", null, undefined, undefined, 2);
+    await joinEvent(event.inviteCode, b.id);
+    expect(event.decideAt).toBeNull();
+    await sendMessage(event.id, a.id, "Saturday dinner, $40, 20 minutes, no restrictions");
+    await setReady(event.id, a.id, true);
+    // Full, but Bob is not done: nothing yet.
+    expect(await negotiateWhenDue(event.id, a.id)).toBe(false);
+    await sendMessage(event.id, b.id, "Saturday dinner, $40, 20 minutes, no restrictions");
+    await setReady(event.id, b.id, true);
+    // Whoever is done last sets it off, creator or not.
+    expect(await negotiateWhenDue(event.id, b.id)).toBe(true);
+    expect(await getResult(event.id, a.id)).toMatchObject({ status: "agreed", participants: 2 });
+    expect(await negotiateWhenDue(event.id, a.id)).toBe(false);
+  });
+
   it("a timed plan works itself out when the time is up, from the people who are done", async () => {
     const { a, b, c, event } = await timed();
     expect(event.decideAt).toBeGreaterThan(Date.now());

@@ -767,6 +767,7 @@ async function runState(eventId: string) {
     decided,
     creatorId: String(row.creator_id),
     decideAt: readMeta(row as Record<string, unknown>).decideAt ?? null,
+    maxMembers: readMeta(row as Record<string, unknown>).maxMembers,
     members: statuses.length,
     ready: statuses.filter((st) => st.ready).length,
     changedSince: decided && lastChange > decidedAt,
@@ -952,17 +953,22 @@ async function decideAndStore(eventId: string, readyOnly = false): Promise<Store
 }
 
 /**
- * Works the first plan out by itself once the plan's time is up, from whoever is done by then.
+ * Works the first plan out by itself, in two cases: the plan's time is up, and it is made from
+ * whoever is done by then; or the plan is full and everyone in it is done, so there is nobody
+ * left to wait for.
  *
- * A plan made with no time never runs here: its creator presses the button. Nothing runs before
- * two people are done, so a plan whose time passed with one person waits for the second. It never
- * re-runs a plan that already has a result. Returns whether this call ran it.
+ * Otherwise its creator presses the button: a plan with room left may still be joined. Nothing
+ * runs before two people are done, so a plan whose time passed with one person waits for the
+ * second. It never re-runs a plan that already has a result. Returns whether this call ran it.
  */
 export async function negotiateWhenDue(eventId: string, userId: string, now = Date.now()): Promise<boolean> {
   await requireMember(eventId, userId);
   const state = await runState(eventId);
-  if (state.decided || state.decideAt === null || now < state.decideAt || state.ready < 2) return false;
-  // Several open pages notice the time at once. Counting is one atomic statement, so exactly one
+  if (state.decided || state.ready < 2) return false;
+  const timeUp = state.decideAt !== null && now >= state.decideAt;
+  const fullAndDone = state.members >= state.maxMembers && state.ready === state.members;
+  if (!timeUp && !fullAndDone) return false;
+  // Several open pages notice it at once. Counting is one atomic statement, so exactly one
   // of them takes the claim and runs; the others show the plan when it lands.
   const claim = rateKey.autoNegotiate(eventId);
   if (!(await hit(claim, LIMITS.autoNegotiate)).allowed) return false;
