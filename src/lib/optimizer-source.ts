@@ -80,7 +80,7 @@ export async function loadOptimizerInput(
   });
   const people = ridePeople(members);
   const rides = (place: Destination["place"] | null) => {
-    const planned = planRides(people, place ? { place, center } : undefined);
+    const planned = planRides(people, place ? { place, center } : { center });
     const at = (id: string) => people.findIndex((p) => p.id === id);
     const named = relabel(planned, (id) => members[at(id)]?.name);
     // Every person has a name, so the cars line up one to one with the planned ones.

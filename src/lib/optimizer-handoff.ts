@@ -246,7 +246,7 @@ export function assembleOptimizerInput(parts: {
     ...(known(m.finishedAt) ? { finished: times.indexOf(m.finishedAt) + 1 } : {}),
   }));
   const riders = ridePeople(parts.members);
-  const modes = effectiveModes(riders, planRides(riders));
+  const modes = effectiveModes(riders, planRides(riders, { center: parts.center }));
   const candidates = parts.restaurants.map((r) => {
     const travel: Record<string, number> = {};
     parts.members.forEach((m, i) => {

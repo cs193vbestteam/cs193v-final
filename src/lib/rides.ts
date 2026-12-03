@@ -21,7 +21,11 @@ import { TRAVEL_SPEED, haversineKm, travelMinutes, type LatLng, type TravelMode 
  *      an hour's walk and not for someone whose Uber comes to their door. Two people who would
  *      share an Uber are not split up to fill a seat. Someone who gave no start is taken to start at the plan's location.
  *      Before the place is chosen, or for places not on the map, a rider is simply put with the
- *      driver who starts nearest and has a seat.
+ *      driver who starts nearest and has a seat; there too, someone who gave no start is taken
+ *      to start at the plan's location when it is known (`Origin`).
+ *      Either way, a car spends no more than `COLLECT_MAX_MIN` minutes collecting its riders:
+ *      from where the driver starts to the last pickup. Whoever no car reaches in that time
+ *      gets no seat, and the next person waiting is tried.
  *   4. Whoever would take an Uber or Lyft and got no seat is grouped with others who start
  *      nearby, up to `RIDESHARE_SIZE` to a car. People who gave no start fill the cars with room.
  *
@@ -44,8 +48,13 @@ export const RIDESHARE_NEAR_KM = 3;
 export const OWN_WAY_MIN = 10;
 /** The longest way round a driver makes for one person, in minutes of driving. */
 export const PICKUP_MAX_MIN = 30;
-/** The longest way round one car makes for all its riders together. */
-export const CAR_MAX_MIN = 45;
+/**
+ * The longest a car spends collecting its riders, in minutes of driving: from where the driver
+ * starts, by each pickup, to the last one. The drive on to the place is not counted. It is one
+ * limit for the whole car, however many it takes, so a fuller car has to find its riders closer
+ * together. With it the way round is never more than twice this, so the car needs no other cap.
+ */
+export const COLLECT_MAX_MIN = 20;
 /** What not paying for an Uber or Lyft is worth to its rider, counted in minutes, beside the wait it saves. */
 export const FARE_AS_MINUTES = 10;
 /** Two times this close in minutes count as equal. */
@@ -98,6 +107,12 @@ const apart = (a: RidePerson, b: RidePerson) => (a.start && b.start ? haversineK
 
 /** Where the group is going, once that is known, and where someone who gave no start is taken to be. */
 export type Destination = { place: LatLng; center?: LatLng | null };
+/**
+ * Before the place is chosen: only where someone who gave no start is taken to be. It is the
+ * same point `Destination.center` is afterwards, so a seat given now is measured the way it
+ * will be then.
+ */
+export type Origin = { place?: undefined; center?: LatLng | null };
 
 type Car = { person: RidePerson; riders: RidePerson[]; free: number };
 type Placed = { person: RidePerson; at: LatLng };
@@ -139,31 +154,65 @@ function nearestFirst(driver: LatLng, riders: readonly Placed[]): Placed[] {
   return done;
 }
 
+/** Minutes of driving for a distance as the crow flies, at the speed every drive is measured at (geo.ts). */
+const driveMinutes = (km: number) => (km / TRAVEL_SPEED.drive.kmPerHour) * 60;
+
+/** The orders tried for one car's pickups: every one while the car is small, else nearest first. */
+const pickupOrders = (driver: LatLng, riders: readonly Placed[]): Placed[][] =>
+  riders.length <= EXACT_PICKUPS ? orders(riders) : [nearestFirst(driver, riders)];
+
+/** Kilometres from where the driver starts, by each pickup in this order, to the last one. */
+function collectKm(driver: LatLng, order: readonly Placed[]): number {
+  let km = 0;
+  let from = driver;
+  for (const r of order) {
+    km += haversineKm(from, r.at);
+    from = r.at;
+  }
+  return km;
+}
+
+/** Whether collecting the riders in this order takes the car no more than `COLLECT_MAX_MIN`. */
+const collectedInTime = (km: number) => driveMinutes(km) <= COLLECT_MAX_MIN + TIE_MIN;
+
+/**
+ * Whether a car can collect these riders in time, in some order, before the place is known.
+ * `at` is where each person starts; anyone it cannot place is not measured.
+ */
+function canCollect(
+  driver: RidePerson,
+  riders: readonly RidePerson[],
+  at: (p: RidePerson) => LatLng | null,
+): boolean {
+  const from = at(driver);
+  if (!from) return true;
+  const placed: Placed[] = riders.flatMap((person) => {
+    const start = at(person);
+    return start ? [{ person, at: start }] : [];
+  });
+  if (placed.length === 0) return true;
+  return pickupOrders(from, placed).some((order) => collectedInTime(collectKm(from, order)));
+}
+
 /**
  * The riders of one car in the order that adds least to the driver's trip, and how many
- * kilometres it adds: start, each pickup, the place, against going straight there. Distances
- * are straight lines (geo.ts), like every other distance in the app.
+ * kilometres it adds: start, each pickup, the place, against going straight there. Only orders
+ * that collect everyone within `COLLECT_MAX_MIN` count; when there is none, `extraKm` is
+ * infinite and the car cannot take these riders. Distances are straight lines (geo.ts), like
+ * every other distance in the app.
  */
 function bestRoute(driver: LatLng, riders: readonly Placed[], place: LatLng): { order: RidePerson[]; extraKm: number } {
   if (riders.length === 0) return { order: [], extraKm: 0 };
   const direct = haversineKm(driver, place);
-  const candidates = riders.length <= EXACT_PICKUPS ? orders(riders) : [nearestFirst(driver, riders)];
   let best = { order: [] as RidePerson[], extraKm: Number.POSITIVE_INFINITY };
-  for (const order of candidates) {
-    let km = -direct;
-    let from = driver;
-    for (const r of order) {
-      km += haversineKm(from, r.at);
-      from = r.at;
-    }
-    km += haversineKm(from, place);
+  for (const order of pickupOrders(driver, riders)) {
+    const collecting = collectKm(driver, order);
+    if (!collectedInTime(collecting)) continue;
+    const km = collecting + haversineKm(order.at(-1)!.at, place) - direct;
     if (km < best.extraKm - TIE_KM) best = { order: order.map((r) => r.person), extraKm: km };
   }
   return best;
 }
-
-/** Minutes of driving for a distance as the crow flies, at the speed every drive is measured at (geo.ts). */
-const driveMinutes = (km: number) => (km / TRAVEL_SPEED.drive.kmPerHour) * 60;
 
 /**
  * How many minutes a seat saves someone, against coming the way they said: their own trip to
@@ -214,8 +263,9 @@ function shareRides(everyone: readonly RidePerson[], taking: ReadonlySet<string>
  *   - fetching that person alone costs the driver no more minutes than the seat saves the rider,
  *     and no more than `PICKUP_MAX_MIN`: a long way round is worth it for someone facing an
  *     hour's walk, and not for someone whose Uber would come to their door;
- *   - the car's whole way round is no more than `CAR_MAX_MIN`, and no more than it saves its
- *     riders together.
+ *   - the car has all its riders within `COLLECT_MAX_MIN` of setting off, in the order it
+ *     picks them up;
+ *   - the car's whole way round is no more than it saves its riders together.
  *
  * Among the arrangements that pass, the best is, in this order:
  *   1. the most people seated who would otherwise walk or bike, then the most on transit;
@@ -282,9 +332,11 @@ function leastDetour(
       const mine = riders.flatMap((_, r) => (assignment[r] === i ? [r] : []));
       if (mine.some((r) => !mayFetch[i][r])) return null;
       const route = routeOf(i, mine);
+      // No order collects these riders in time.
+      if (!Number.isFinite(route.extraKm)) return null;
       const minutes = driveMinutes(route.extraKm);
       const worth = mine.reduce((sum, r) => sum + saved[r], 0);
-      if (minutes > Math.min(CAR_MAX_MIN, worth) + TIE_MIN) return null;
+      if (minutes > worth + TIE_MIN) return null;
       found.total += route.extraKm;
       for (const r of mine) {
         found.apart += haversineKm(at(car.person)!, riders[r].at);
@@ -354,10 +406,14 @@ function leastDetour(
  * The rides for a group. Without `to` (the place is not chosen yet, or is not on the map) it
  * says who has a seat, with each rider put in the car that starts nearest. With `to` it is the
  * plan's own rides: who rides with whom is what adds least driving to that place, in pickup order.
+ * Pass the plan's centre either way (`Origin` before the place is chosen), so that someone who
+ * gave no start is measured from the same point both times.
  */
-export function planRides(people: readonly RidePerson[], to?: Destination): Rides {
+export function planRides(people: readonly RidePerson[], where?: Destination | Origin): Rides {
+  const to: Destination | undefined = where?.place ? where : undefined;
+  /** Where someone starts, before the place is chosen. */
+  const at = (p: RidePerson) => p.start ?? where?.center ?? null;
   const cars: Car[] = people.filter(isDriver).map((p) => ({ person: p, riders: [], free: p.ride!.seats! }));
-  const seats = cars.reduce((n, c) => n + c.free, 0);
   const wanting = queue(people).filter((p) => !closeEnough(p, to));
   // An Uber or Lyft is shared by people who answered about rides at all: they were told that
   // whoever shares one is named. Someone who only said "I'll take an Uber" is left out of it.
@@ -370,10 +426,13 @@ export function planRides(people: readonly RidePerson[], to?: Destination): Ride
   let filled = to ? leastDetour(people, cars, wanting, alwaysHailing, to) : null;
   const ordered = filled !== null;
   if (!filled) {
-    for (const rider of wanting.slice(0, seats)) {
-      const open = cars.filter((c) => c.free > 0);
+    for (const rider of wanting) {
+      // A car too far to collect them in time is passed over; with none, the next person is tried.
+      const open = cars.filter((c) => c.free > 0 && canCollect(c.person, [...c.riders, rider], at));
+      if (open.length === 0) continue;
+      const from = at(rider);
       const near = open
-        .map((c) => ({ c, km: apart(rider, c.person) }))
+        .map((c) => ({ c, km: from && at(c.person) ? haversineKm(from, at(c.person)!) : null }))
         .filter((x): x is { c: Car; km: number } => x.km !== null)
         .sort((a, b) => a.km - b.km)[0]?.c;
       // `sort` is stable, so equal cars stay in the order their drivers joined.
@@ -412,9 +471,12 @@ export function effectiveModes(people: readonly RidePerson[], rides: Rides = pla
   return people.map((p) => (riding.has(p.id) || isDriver(p) ? "drive" : (p.mode ?? null)));
 }
 
-/** Whether every person is in a car of some kind: then the group can go further than a walk allows. */
-export function everyoneRides(people: readonly RidePerson[]): boolean {
-  const modes = effectiveModes(people);
+/**
+ * Whether every person is in a car of some kind: then the group can go further than a walk
+ * allows. `center` is the plan's location, where someone who gave no start is taken to be.
+ */
+export function everyoneRides(people: readonly RidePerson[], center?: LatLng | null): boolean {
+  const modes = effectiveModes(people, planRides(people, { center }));
   return people.length > 0 && modes.every((m) => m === "drive" || m === "rideshare");
 }
 

@@ -58,6 +58,7 @@ export async function refreshPool(
       ridePeople(
         states.map((s) => ({ prefs: s.state.prefs, startPoint: s.state.startPoint, travelMode: s.state.travelMode })),
       ),
+      meta.center,
     );
     const byKind = await extendPool(
       places,
