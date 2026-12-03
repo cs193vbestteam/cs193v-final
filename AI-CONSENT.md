@@ -38,7 +38,7 @@ Your messages and meal preferences are sent to Anthropic's Claude. Anthropic doe
 
 It links to `/privacy`, which links to the provider policies and explains storage, rides, and deletion. This puts the explanation beside the chat instead of behind an agreement checkbox. The detailed text is collapsed by default, so users can miss it if they do not open the notice.
 
-The old opening message is still stored, but the current chat shows a greeting screen and hides messages before the user's first message. We therefore do not count that opening message as a visible disclosure. The header now says “Your private assistant.” These display details were checked in code, not in a browser walkthrough.
+The chat opens on a greeting screen under the heading “Your private assistant.” The disclosure is below the message box.
 
 Users cannot choose a non-AI chat mode. Automatic fallback after an error or spending limit is not an opt-out.
 
@@ -46,8 +46,8 @@ Users cannot choose a non-AI chat mode. Automatic fallback after an error or spe
 
 Chats and preferences are encrypted in Settle's database; the server can decrypt them. On “I'm done,” registered accounts can also keep diet, allergies, foods ruled out or avoided, starting point, travel mode, car seats, and the quick-place answer for later plans. Guests have no cross-plan memory.
 
-Remembered details are offered for confirmation before reuse. They can be viewed and forgotten on `/account`. The offer is currently hidden with the stored opening message in the chat, even though it is sent to Claude; that display gap needs fixing.
+When there are details to reuse, the greeting shows the confirmation offer before the user types their first message. It uses the same wording as the offer sent to Claude. Users can view and forget remembered details on `/account`.
 
 Leaving a plan removes the person's records from that plan; deleting a plan removes its plan records. Neither clears account memory. Deleting the account removes its memory too. Records do not currently expire automatically.
 
-The privacy page needs to catch up with this document's descriptions of Routes, named-restaurant lookup, autocomplete, and the full model context. Its existing ride and memory sections describe those sharing and deletion rules. Updating this document does not update that page automatically.
+The privacy page also explains how we use Google Routes, look up restaurants by name, and suggest locations as users type. Its list of what Claude receives includes the plan's date and location and the words the user used to describe where they are coming from.
