@@ -88,7 +88,10 @@ not a formal CVSS score.
 | F8  | Partly fixed: expired sessions are now cleared. Old plans, their chats, and guests who never come back are still kept forever | #124 open |
 | F9  | Fixed: a deployment refuses to start without a Postgres URL, checked at start-up, and Postgres is always reached over TLS with a verified certificate | #125 closed |
 | F10 | Fixed: the ticket's code goes by the plan's id, and the file it leads to has no link back to the plan | #342 |
-| F11–F14 | New in the second review. Open; no issues filed yet | |
+| F11 | Open | #369 open |
+| F12 | Open | #370 open |
+| F13 | Open | #371 open |
+| F14 | Open | #372 open |
 
 Since the first review the optimizer decides plans and the negotiation's model calls are gone (#130), so the
 only model calls left are the private chat's.
@@ -109,6 +112,19 @@ when it was written, not as part of the second review:
 - The browser asks the person for the microphone each time its own rules say so. Settle keeps no recording.
 
 Not tested: real speech on a real device.
+
+Also merged after `4ad7bb1`, read on 3 December at `e3a520b` for anything that changes the findings above. None
+adds a new address, key, stored field or model call:
+
+- **The settled plan shows a photo of the place (#360).** It goes through the same `/place-photo` route, with
+  the same per-person and app-wide limits, so F12 applies to it unchanged.
+- **A full plan settles by itself once everyone in it is done (#362).** It uses the same run lock and the same
+  six-runs-a-day limit as the creator's button and the timer, so F2's fix still holds.
+- **One-tap answer to what is remembered (#354).** The button sends the word "Yes" as an ordinary chat
+  message. Code reads a bare yes as the confirmation (`recalled` in `recall.ts`) and records exactly what was
+  offered, as before.
+- **A budget floor (`c4e1bd9`).** One more optional number in the model's record, checked by the same schema as
+  the others.
 
 ## What is already done well
 
@@ -392,6 +408,8 @@ shared one widely can replace the link. Joining a settled plan is still allowed.
 
 ### F11. No app-wide cap on Google Places searches, lookups and suggestions (Low)
 
+**Issue:** #369
+
 **Where:** `LIMITS` in `src/lib/ratelimit.ts`; `suggestLocationsAction` in `src/app/actions.ts`;
 `resolveStart` in `src/lib/start-point.ts`; `resolvePool`, `placesByName` in `src/lib/places.ts`.
 
@@ -411,6 +429,8 @@ daily quota on the key in the Google Cloud console as the backstop, and say so i
 
 ### F12. One person can use up the whole app's photo and trip-time allowance (Low)
 
+**Issue:** #370
+
 **Where:** `photosPerUser`, `photosPerApp`, `routesPerUser`, `routesPerApp` in `src/lib/ratelimit.ts`;
 `placePhoto` in `src/lib/place-photo.ts`; `routeMatrix` in `src/lib/routes.ts`.
 
@@ -427,6 +447,8 @@ only serve photo names that belong to a place in a plan the caller is a member o
 
 ### F13. In a small group, the like counts say who liked what (Low)
 
+**Issue:** #371
+
 **Where:** `optionVotes` in `src/lib/votes.ts`; `src/components/PlanOptions.tsx`.
 
 **What:** each member's likes are encrypted separately and the page is sent only counts and the viewer's own
@@ -442,6 +464,8 @@ than a constraint does. But the code promises more than it delivers.
 the privacy page to say that in a small group a like can be traced to the person.
 
 ### F14. The trip-time cache is never emptied (Low)
+
+**Issue:** #372
 
 **Where:** `kept` in `src/lib/routes.ts`.
 
